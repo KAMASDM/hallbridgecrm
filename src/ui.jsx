@@ -77,7 +77,8 @@ export function Modal({ title, kicker, children, close, wide = false }) {
     node.showModal()
     document.body.style.overflow = 'hidden'
     return () => {
-      document.body.style.overflow = ''
+      node.close()
+      document.body.style.overflow = document.querySelector('dialog[open]') ? 'hidden' : ''
       prev?.focus()
     }
   }, [])

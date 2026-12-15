@@ -30,6 +30,7 @@ import { baseRoles, internal, field } from '../functions/lib/catalog'
 import { forms, hrTypes, titles } from '../functions/lib/forms'
 import { C, Avatar, Empty, Modal, FormDialog } from './ui'
 import Auth, { Brand } from './Auth'
+import { InstallApp } from './InstallApp'
 import { Dashboard } from './Dashboard'
 import Reports from './Reports'
 import { RecordList, Record, Composer, singular } from './Records'
@@ -138,6 +139,10 @@ function App() {
     const h = () => {
       P(location.hash.slice(1) || 'home')
       U('')
+      O(null)
+      V(null)
+      CP(null)
+      J('')
       M(false)
     }
     window.addEventListener('hashchange', h)
@@ -184,7 +189,10 @@ function App() {
       ),
     ])
     .filter((g) => g[1].length)
-  const active = activeGroups.flatMap((x) => x[1]).find((x) => x[0] === page) || groups[0][1][0],
+  const studentId = page.startsWith('student/') ? page.slice(8) : ''
+  const active =
+      activeGroups.flatMap((x) => x[1]).find((x) => x[0] === (studentId ? 'cases' : page)) ||
+      groups[0][1][0],
     current = active[0]
   const tablist = (subtabs[current] || []).filter((k) =>
       current === 'hr'
@@ -217,7 +225,10 @@ function App() {
   }
   const open = (type, id) => {
     J('')
-    O({ type, id })
+    if (type === 'cases') {
+      O(null)
+      nav('student/' + id)
+    } else O({ type, id })
   }
   async function command(type, op, d, r) {
     const id = await run({ type, op, data: d, ...(r ? { id: r.id, version: r.updated } : {}) })
@@ -230,7 +241,7 @@ function App() {
           ? 'Submitted for independent approval'
           : 'Changes saved',
     )
-    if (op === 'convert') O({ type: 'cases', id })
+    if (op === 'convert') open('cases', id)
     return id
   }
   const create = (type) => {
@@ -263,7 +274,7 @@ function App() {
             : 'Create ' + singular[type],
       save: async (d) => {
         const id = await command(type, 'create', d)
-        O({ type, id })
+        open(type, id)
       },
     })
   }
@@ -340,7 +351,7 @@ function App() {
               <LayoutDashboard size={15} />
               Workspace
               <ChevronRight size={13} />
-              <b>{active[1]}</b>
+              <b>{studentId ? 'Student dashboard' : active[1]}</b>
             </div>
             <div className="toptools">
               <button
@@ -367,6 +378,7 @@ function App() {
             </div>
           </header>
           <div className="content">
+            <InstallApp suggest />
             {tablist.length > 0 && (
               <div className="tabs areaTabs">
                 {tablist.map((t) => (
@@ -376,7 +388,13 @@ function App() {
                 ))}
               </div>
             )}
-            {current === 'home' ? (
+            {studentId ? (
+              current === 'cases' && data.cases.some((r) => r.id === studentId) ? (
+                <Record key={studentId} type="cases" id={studentId} close={() => nav('cases')} />
+              ) : (
+                <Empty text="This application is unavailable in your workspace." />
+              )
+            ) : current === 'home' ? (
               <Dashboard />
             ) : current === 'reports' ? (
               <Reports />
@@ -386,6 +404,27 @@ function App() {
               <RecordList key={type + '-' + filter} type={type} initial={filter} />
             )}
           </div>
+          <div className="bottomnav" role="navigation" aria-label="Quick navigation">
+            {['home', 'cases', 'tasks', 'messages'].map((key) => {
+              const link = activeGroups.flatMap((group) => group[1]).find(([k]) => k === key)
+              if (!link) return null
+              const Icon = link[2]
+              return (
+                <button
+                  key={key}
+                  aria-current={current === key ? 'page' : undefined}
+                  onClick={() => nav(key)}
+                >
+                  <Icon size={19} />
+                  {{ home: 'Home', cases: 'Students', tasks: 'Tasks', messages: 'Inbox' }[key]}
+                </button>
+              )
+            })}
+            <button onClick={() => J('More options')}>
+              <Menu size={19} />
+              More
+            </button>
+          </div>
         </main>
       </div>
       {record && <Record key={record.type + record.id} {...record} close={() => O(null)} />}
@@ -394,7 +433,22 @@ function App() {
       {utility && (
         <Modal title={utility} close={() => J('')}>
           <div className="pad">
-            {utility === 'Search' ? (
+            {utility === 'More options' ? (
+              <>
+                {activeGroups.map(([label, items]) => (
+                  <section key={label}>
+                    <h3>{label}</h3>
+                    {items.map(([key, title, Icon]) => (
+                      <button className="listline" key={key} onClick={() => nav(key)}>
+                        <span>{title}</span>
+                        <Icon size={17} />
+                      </button>
+                    ))}
+                  </section>
+                ))}
+                <InstallApp />
+              </>
+            ) : utility === 'Search' ? (
               <>
                 <label className="search">
                   <Search size={16} />
@@ -447,6 +501,7 @@ function App() {
             ) : (
               <>
                 <h3>{actor.name}</h3>
+                <InstallApp />
                 <p>
                   {actor.email} · {role}
                 </p>

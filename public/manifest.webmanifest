@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Hallbridge Education CRM",
+  "short_name": "Hallbridge",
+  "description": "Manage student applications, admissions tasks and agency communications.",
+  "lang": "en",
+  "start_url": "/?workspace=live",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f3f7",
+  "theme_color": "#f6f1fc",
+  "categories": ["business", "education", "productivity"],
+  "icons": [
+    {"src":"/icons/app-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/icons/app-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"/icons/maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ],
+  "shortcuts": [
+    {"name":"Applications","url":"/?workspace=live#cases"},
+    {"name":"Work queue","url":"/?workspace=live#tasks"}
+  ]
+}

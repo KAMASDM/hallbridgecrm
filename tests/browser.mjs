@@ -53,7 +53,7 @@ try {
   await form.getByRole('button', { name: 'Save file' }).click()
   await page.getByRole('button', { name: 'Version 2 · replacement.txt' }).waitFor()
   await page.getByRole('button', { name: 'Version 1 · proof.txt' }).waitFor()
-  await page.getByRole('button', { name: 'Close dialog' }).click()
+  await page.getByRole('button', { name: '← Applications' }).click()
   for (const link of [
     'Applications',
     'Direct enquiries',

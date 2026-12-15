@@ -1,3 +1,4 @@
+import { studentHistory } from './studentHistory'
 import CourseImport from './CourseImport'
 import { ysjComputerScience } from './universityCourses'
 import { JourneyBoard, AdmissionEstimate, StageThreads, transitionFields } from './Journey'
@@ -23,6 +24,7 @@ import {
 import React, { useState } from 'react'
 import { Plus, Search, FileText, Download, Send, ChevronRight } from 'lucide-react'
 import {
+  stages,
   actions,
   agencyRights,
   baseRoles,
@@ -487,6 +489,7 @@ function Values({ r, omit = [] }) {
             !omit.includes(k) &&
             !['org', 'id', 'updated', 'created', 'html', 'history'].includes(k) &&
             typeof v !== 'object' &&
+            v != null &&
             v !== '',
         )
         .map(([k, v]) => (
@@ -846,21 +849,48 @@ export function Record({ type, id, close }) {
     type === 'cases'
       ? [
           'Overview',
+          'Stages',
+          ...(choices.length ? ['Actions'] : []),
           'Documents',
+          ...(allowed('tasks') ? ['Tasks'] : []),
           'History',
-          'Communications',
+          ...(data.approvals.some((x) => x.reference === id) ||
+          data.flags.some((x) => x.reference === id)
+            ? ['Reviews']
+            : []),
+          ...(allowed('messages') ? ['Communications'] : []),
           ...(actor.org === internal && allowed('admissions')
             ? ['Admission estimate', 'Internal notes']
             : []),
         ]
       : ['Overview']
+  const isStudent = type === 'cases'
+  const Frame = isStudent ? StudentFrame : Modal
+  const applications = isStudent
+    ? data.cases.filter((c) => c.id === id || (r.studentId && c.studentId === r.studentId))
+    : []
+  const tasks = isStudent
+    ? data.tasks.filter((t) => t.caseId === id || (r.leadId && t.leadId === r.leadId))
+    : []
   return (
-    <Modal
+    <Frame
       wide
       title={r.name || r.subject || r.employeeName || titles[type]}
       kicker={type === 'cases' ? r.id : titles[type]}
       close={close}
     >
+      {applications.length > 1 && (
+        <label className="appswitch">
+          Application
+          <select value={id} onChange={(e) => open('cases', e.target.value)}>
+            {applications.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.course} · {c.intake} · {c.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="recordbody">
         <div className="recordmeta">
           <Badge value={r.stage || r.status || 'Recorded'} />
@@ -869,7 +899,12 @@ export function Record({ type, id, close }) {
         {tabs.length > 1 && (
           <div className="tabs">
             {tabs.map((t) => (
-              <button key={t} className={t === tab ? 'on' : ''} onClick={() => T(t)}>
+              <button
+                key={t}
+                aria-pressed={t === tab}
+                className={t === tab ? 'on' : ''}
+                onClick={() => T(t)}
+              >
                 {t}
               </button>
             ))}
@@ -1104,7 +1139,7 @@ export function Record({ type, id, close }) {
                     </small>
                   </div>
                   {e.file && (
-                    <button className="link" onClick={() => dl(e.file)}>
+                    <button className="link" onClick={() => dl(e.file, e)}>
                       {e.file.name}
                       <Download size={12} />
                     </button>
@@ -1113,9 +1148,89 @@ export function Record({ type, id, close }) {
               ))}
           </div>
         )}
-        {tab === 'History' && <Timeline items={r.history} dl={dl} />}
+        {tab === 'Stages' && (
+          <section>
+            <h3>Application stages</h3>
+            <ul className="stagepath">
+              {[
+                ...new Set([
+                  ...stages,
+                  ...Object.values(actions).flatMap((a) => [
+                    ...(a.from || []),
+                    ...(a.to ? [a.to] : []),
+                  ]),
+                  'Visa refused',
+                  'Visa withdrawn',
+                  'Did not enrol',
+                  ...(r.history || []).map((e) => e.stage).filter(Boolean),
+                  r.stage,
+                ]),
+              ].map((stage) => {
+                const visited = (r.history || []).some(
+                  (e) =>
+                    e.stage === stage || (stage === 'Draft' && e.action === 'Application created'),
+                )
+                return (
+                  <li key={stage} className={stage === r.stage ? 'current' : ''}>
+                    <b>{stage}</b>
+                    <small>
+                      {stage === r.stage
+                        ? 'Current stage'
+                        : visited
+                          ? 'Recorded in history'
+                          : 'No recorded visit'}
+                    </small>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+        {tab === 'Tasks' && (
+          <section>
+            <h3>Linked tasks</h3>
+            {btn('Add student task', () =>
+              form({
+                title: 'Add student task',
+                fields: forms.tasks.filter((f) => f.key !== 'caseId'),
+                initial: { owner: actor.email },
+                save: (d) => command('tasks', 'create', { ...d, caseId: id }),
+              }),
+            )}
+            {tasks.map((t) => (
+              <button className="listline" key={t.id} onClick={() => open('tasks', t.id)}>
+                {t.name}
+                <Badge value={t.status} />
+              </button>
+            ))}
+            {!tasks.length && <Empty text="No linked tasks." />}
+          </section>
+        )}
+        {tab === 'History' && (
+          <section>
+            <h3>Student history</h3>
+            <Timeline
+              items={studentHistory(applications, data)}
+              dl={(file, e) =>
+                download('cases', e.application || id, file).catch((err) => notify(err.message))
+              }
+            />
+          </section>
+        )}
+        {tab === 'Reviews' &&
+          ['approvals', 'flags'].map((t) =>
+            data[t]
+              .filter((x) => x.reference === id)
+              .map((x) => (
+                <button className="listline" key={x.id} onClick={() => open(t, x.id)}>
+                  {x.name || human(x.operation || t)}
+                  <Badge value={x.status} />
+                </button>
+              )),
+          )}
         {tab === 'Admission estimate' && <AdmissionEstimate record={r} />}
         {tab === 'Internal notes' && <StageThreads record={r} notes={notes} />}
+        {tab === 'Communications' && btn('Compose message', () => compose(type, r))}
         {tab === 'Communications' &&
           (linked.length ? (
             linked.map((m) => (
@@ -1127,14 +1242,29 @@ export function Record({ type, id, close }) {
           ) : (
             <Empty text="No shared messages yet." />
           ))}
-        {choices.length > 0 && (
+        {choices.length > 0 && (!isStudent || ['Overview', 'Stages', 'Actions'].includes(tab)) && (
           <div className="recordactions">
             <h3>Available actions</h3>
             <div>{choices}</div>
           </div>
         )}
       </div>
-    </Modal>
+    </Frame>
+  )
+}
+function StudentFrame({ title, kicker, close, children }) {
+  return (
+    <article className="studentdashboard">
+      <button className="link backtolist" onClick={close}>
+        ← Applications
+      </button>
+      <header className="studenthero">
+        <div className="eyebrow">Student dashboard</div>
+        <h1>{title}</h1>
+        <p>Application {kicker}</p>
+      </header>
+      {children}
+    </article>
   )
 }
 function GraduationIcon() {
@@ -1151,7 +1281,7 @@ function Timeline({ items, dl }) {
           </small>
           <Values r={e} omit={['action', 'at', 'actor']} />
           {e.file && dl && (
-            <button className="link" onClick={() => dl(e.file)}>
+            <button className="link" onClick={() => dl(e.file, e)}>
               {e.file.name}
               <Download size={12} />
             </button>

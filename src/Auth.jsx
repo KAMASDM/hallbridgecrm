@@ -1,3 +1,4 @@
+import { InstallApp } from './InstallApp'
 import React, { useState } from 'react'
 import {
   createUserWithEmailAndPassword,
@@ -214,6 +215,7 @@ export default function Auth({ failure = '', reload }) {
           <button className="secondary" onClick={() => mode(true)}>
             Explore sample workspace
           </button>
+          <InstallApp />
         </div>
       </section>
     </main>
