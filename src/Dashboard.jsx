@@ -1,0 +1,271 @@
+import React, { useState } from 'react'
+import { Files, GraduationCap, MailCheck, Clock3, ArrowUpRight, Plus, CalendarDays, ChevronDown, ArrowRight, Activity, Layers3 } from 'lucide-react'
+import { Avatar, Badge, date, Empty, LinkBtn, useCRM } from './ui'
+export const milestone = (a, s) => a.stage === s || a.history?.some((h) => h.stage === s)
+export function CaseTable({ rows }) {
+  const { open } = useCRM()
+  return rows.length ? (
+    <div className="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Programme</th>
+            <th>Stage</th>
+            <th>Updated</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((a) => (
+            <tr key={a.id} onClick={() => open('cases', a.id)}>
+              <td>
+                <div className="person">
+                  <Avatar name={a.name} />
+                  <div>
+                    <button
+                      className="rowbtn"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        open('cases', a.id)
+                      }}
+                    >
+                      {a.name}
+                    </button>
+                    <small>{a.id}</small>
+                  </div>
+                </div>
+              </td>
+              <td>
+                {a.course}
+                <small>
+                  {a.campus} campus · {a.level}
+                </small>
+              </td>
+              <td>
+                <Badge value={a.stage} />
+              </td>
+              <td>{date(a.updated)}</td>
+              <td>
+                <ArrowUpRight size={15} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <Empty text="No applications in this view." />
+  )
+}
+export function Dashboard() {
+  const { actor, data, nav, open, create, allowed } = useCRM(),
+    [period, sp] = useState(6),
+    [intake, si] = useState('')
+  const apps = data.cases.filter((a) => !intake || a.intake === intake),
+    submitted = apps.filter((a) => a.submitted),
+    offers = apps.filter((a) => milestone(a, 'Conditional offer')),
+    enrolled = apps.filter((a) => milestone(a, 'Enrolled')),
+    tasks = data.tasks
+      .filter((t) => t.status !== 'Done' && (!intake || apps.some((a) => a.id === t.caseId)))
+      .sort((a, b) => a.due.localeCompare(b.due))
+  const months = Array.from({ length: period }, (_, i) => {
+    const m = new Date()
+    m.setDate(1)
+    m.setMonth(m.getMonth() - period + 1 + i)
+    const key = m.getFullYear() + '-' + String(m.getMonth() + 1).padStart(2, '0')
+    return {
+      label: m.toLocaleString('en', { month: 'short' }),
+      direct: submitted.filter((a) => a.submitted.startsWith(key) && a.route === 'Direct').length,
+      agency: submitted.filter((a) => a.submitted.startsWith(key) && a.route === 'Agency').length,
+    }
+  })
+  const max = Math.max(4, ...months.map((m) => m.direct + m.agency)),
+    scale = Math.ceil(max / 4) * 4
+  return (
+    <>
+      <div className="pagehead">
+        <div>
+          <div className="eyebrow">
+            <span className="alive" />
+            Admissions workspace
+          </div>
+          <h1>
+            Admissions overview<span>.</span>
+          </h1>
+          <p>Your recruitment pipeline and the work that needs attention.</p>
+        </div>
+        <div className="headact">
+          <label className="selecticon">
+            <CalendarDays size={15} />
+            <select aria-label="Filter intake" value={intake} onChange={(e) => si(e.target.value)}>
+              <option value="">All intakes</option>
+              {[...new Set(data.courses.map((x) => x.intake))].map((i) => (
+                <option key={i}>{i}</option>
+              ))}
+            </select>
+          </label>
+          {allowed('intake') && (
+            <button className="primary" onClick={() => create('cases')}>
+              <Plus size={17} />
+              New application
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="stats">
+        {[
+          [Files, 'Applications', submitted.length, 'Submitted applications', 'cases'],
+          [MailCheck, 'Offers issued', offers.length, 'Conditional offers', 'cases'],
+          [GraduationCap, 'Enrolments', enrolled.length, 'Confirmed students', 'reports'],
+          [Clock3, 'Open tasks', tasks.length, 'Across the work queue', 'tasks'],
+        ].map(([Icon, title, value, desc, page], i) => (
+          <button
+            className={'stat s' + i}
+            key={title}
+            onClick={() =>
+              nav(
+                allowed(page === 'reports' ? 'reports' : page === 'tasks' ? 'tasks' : 'admissions')
+                  ? page
+                  : 'home',
+                title === 'Offers issued' ? 'Offered' : '',
+              )
+            }
+          >
+            <div>
+              <span className="statIcon">
+                <Icon size={18} />
+              </span>
+              <span>{title}</span>
+              <ArrowUpRight className="statarr" size={14} />
+            </div>
+            <strong>{value.toLocaleString()}</strong>
+            <small>{desc}</small>
+          </button>
+        ))}
+      </div>
+      <div className="midgrid">
+        <section className="card chartcard">
+          <div className="cardhead">
+            <div>
+              <div className="eyebrow">
+                <Activity size={13} />
+                Recruitment
+              </div>
+              <h2>Application volume</h2>
+            </div>
+            <select aria-label="Chart period" value={period} onChange={(e) => sp(+e.target.value)}>
+              <option value="6">Last 6 months</option>
+              <option value="3">Last 3 months</option>
+              <option value="12">Last 12 months</option>
+            </select>
+          </div>
+          <div className="legend">
+            <span>
+              <i />
+              Direct students
+            </span>
+            <span>
+              <i />
+              Agency referrals
+            </span>
+          </div>
+          <div
+            className="chart"
+            role="img"
+            aria-label={months
+              .map((m) => m.label + ': ' + m.direct + ' direct, ' + m.agency + ' agency')
+              .join('. ')}
+          >
+            <div className="axis">
+              {[4, 3, 2, 1, 0].map((i) => (
+                <span key={i}>{(scale * i) / 4}</span>
+              ))}
+            </div>
+            <div className="plot">
+              <div className="gridlines">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <i key={i} />
+                ))}
+              </div>
+              <div className="bars">
+                {months.map((m, i) => (
+                  <div className="barCol" key={i}>
+                    <div
+                      className="stack"
+                      title={m.label + ' · ' + (m.direct + m.agency) + ' applications'}
+                      style={{ height: (100 * (m.direct + m.agency)) / scale + '%' }}
+                    >
+                      <i style={{ flex: m.agency }} />
+                      <b style={{ flex: m.direct }} />
+                    </div>
+                    <label>{m.label}</label>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+        <section className="card attention">
+          <div className="cardhead">
+            <div>
+              <div className="eyebrow">
+                <Layers3 size={13} />
+                Work queue
+              </div>
+              <h2>Needs attention</h2>
+            </div>
+            <span className="count">{tasks.length}</span>
+          </div>
+          <div className="attlist">
+            {tasks.length ? (
+              tasks.slice(0, 3).map((t, i) => (
+                <button key={t.id} onClick={() => open('tasks', t.id)}>
+                  <span className={'taskicon ti' + i}>
+                    {i === 0 ? (
+                      <Files size={17} />
+                    ) : i === 1 ? (
+                      <CalendarDays size={17} />
+                    ) : (
+                      <MailCheck size={17} />
+                    )}
+                  </span>
+                  <span>
+                    <b>{t.name}</b>
+                    <small>
+                      {t.caseId || 'General task'} · {date(t.due)}
+                    </small>
+                  </span>
+                  <ChevronDown className="right" size={16} />
+                </button>
+              ))
+            ) : (
+              <Empty text="Your work queue is clear." />
+            )}
+          </div>
+          {allowed('tasks') && (
+            <button className="panelLink" onClick={() => nav('tasks')}>
+              Open work queue
+              <ArrowRight size={15} />
+            </button>
+          )}
+        </section>
+      </div>
+      <section className="card">
+        <div className="cardhead">
+          <div>
+            <div className="eyebrow">
+              <Files size={13} />
+              Application hub
+            </div>
+            <h2>Recent applications</h2>
+          </div>
+          <LinkBtn onClick={() => nav('cases')}>View applications</LinkBtn>
+        </div>
+        <CaseTable
+          rows={[...apps].sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 5)}
+        />
+      </section>
+    </>
+  )
+}

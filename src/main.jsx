@@ -1,0 +1,550 @@
+import { hrCan, hrAccess } from '../functions/lib/people.js'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import { onAuthStateChanged, signOut } from 'firebase/auth'
+import {
+  LayoutDashboard,
+  Files,
+  UsersRound,
+  ListChecks,
+  Building2,
+  MessagesSquare,
+  ChartNoAxesCombined,
+  BriefcaseBusiness,
+  ShieldCheck,
+  Settings2,
+  Menu,
+  Search,
+  Bell,
+  ChevronDown,
+  ChevronRight,
+  Check,
+  LogOut,
+  ArrowUpRight,
+} from 'lucide-react'
+import '@fontsource-variable/dm-sans'
+import '@fontsource/instrument-serif/400.css'
+import './style.css'
+import { auth, load, run, demoMode, demoUser, mode } from './service'
+import { baseRoles, internal, field } from '../functions/lib/catalog'
+import { forms, hrTypes, titles } from '../functions/lib/forms'
+import { C, Avatar, Empty, Modal, FormDialog } from './ui'
+import Auth, { Brand } from './Auth'
+import { Dashboard } from './Dashboard'
+import Reports from './Reports'
+import { RecordList, Record, Composer, singular } from './Records'
+const groups = [
+  [
+    'Workspace',
+    [
+      ['home', 'Overview', LayoutDashboard],
+      ['tasks', 'Work queue', ListChecks, 'tasks'],
+      ['cases', 'Applications', Files, 'admissions'],
+      ['leads', 'Direct enquiries', UsersRound, 'leads'],
+    ],
+  ],
+  [
+    'Relationships',
+    [
+      ['agencies', 'Partner agencies', Building2, 'agencies'],
+      ['messages', 'Communications', MessagesSquare, 'messages'],
+    ],
+  ],
+  [
+    'Management',
+    [
+      ['reports', 'Reports', ChartNoAxesCombined, 'reports'],
+      ['hr', 'People & HR', BriefcaseBusiness],
+      ['access', 'Roles & access', ShieldCheck, 'access'],
+      ['settings', 'Settings', Settings2],
+    ],
+  ],
+]
+const subtabs = {
+  hr: hrTypes,
+  access: ['members', 'roles'],
+  settings: [
+    'courses',
+    'schedules',
+    'controls',
+    'approvals',
+    'offerTemplates',
+    'flags',
+    'audit',
+    'retention',
+  ],
+}
+function App() {
+  const [state, SS] = useState(null),
+    [failure, EF] = useState(''),
+    [ready, RD] = useState(false),
+    [loading, L] = useState(true),
+    [page, P] = useState(location.hash.slice(1) || 'home'),
+    [sub, U] = useState(''),
+    [filter, F] = useState(''),
+    [record, O] = useState(null),
+    [spec, V] = useState(null),
+    [composeDialog, CP] = useState(null),
+    [menu, M] = useState(false),
+    [utility, J] = useState(''),
+    [q, Q] = useState(''),
+    [toast, N] = useState('')
+  const epoch = useRef(0)
+  const refresh = useCallback(async () => {
+    const attempt = ++epoch.current
+    if (!demoMode() && !auth.currentUser?.emailVerified) {
+      SS(null)
+      EF('')
+      L(false)
+      return
+    }
+    try {
+      const next = await load()
+      if (epoch.current === attempt) {
+        SS(next)
+        EF('')
+      }
+    } catch (e) {
+      if (epoch.current === attempt) {
+        SS(null)
+        EF(e.message)
+      }
+    } finally {
+      if (epoch.current === attempt) L(false)
+    }
+  }, [])
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (user) => {
+        RD(user?.uid || 'signed-out')
+        refresh()
+      }),
+    [refresh],
+  )
+  useEffect(() => {
+    if (!state || demoMode()) return
+    const reload = () => {
+      if (!document.hidden) refresh()
+    }
+    window.addEventListener('focus', reload)
+    const t = setInterval(reload, 60000)
+    return () => {
+      window.removeEventListener('focus', reload)
+      clearInterval(t)
+    }
+  }, [!!state, refresh])
+  useEffect(() => {
+    const h = () => {
+      P(location.hash.slice(1) || 'home')
+      U('')
+      M(false)
+    }
+    window.addEventListener('hashchange', h)
+    const key = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault()
+        J('Search')
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('hashchange', h)
+      window.removeEventListener('keydown', key)
+    }
+  }, [])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => N(''), 3500)
+    return () => clearTimeout(t)
+  }, [toast])
+  if (!ready || loading)
+    return (
+      <div className="loading">
+        <Brand />
+        <p>Opening workspace…</p>
+      </div>
+    )
+  if (!state) return <Auth failure={failure} reload={refresh} />
+  const { actor, data } = state,
+    allowed = (p) => actor.grants.includes(p)
+  const activeGroups = groups
+    .map(([g, links]) => [
+      g,
+      links.filter(([key, , , p]) =>
+        key === 'agencies' && actor.org !== internal
+          ? true
+          : key === 'hr'
+            ? hrAccess(actor) || allowed('self')
+            : key === 'settings'
+              ? ['catalogue', 'audit', 'retention', 'assess', 'approve', 'scheduleReports'].some(
+                  allowed,
+                )
+              : !p || allowed(p),
+      ),
+    ])
+    .filter((g) => g[1].length)
+  const active = activeGroups.flatMap((x) => x[1]).find((x) => x[0] === page) || groups[0][1][0],
+    current = active[0]
+  const tablist = (subtabs[current] || []).filter((k) =>
+      current === 'hr'
+        ? allowed('self') || (k === 'employees' && hrAccess(actor)) || hrCan(actor, k)
+        : k === 'schedules'
+          ? allowed('scheduleReports')
+          : k === 'approvals'
+            ? allowed('approve')
+            : ['controls', 'offerTemplates'].includes(k)
+              ? allowed('catalogue')
+              : k === 'flags'
+                ? allowed('assess')
+                : k === 'audit'
+                  ? allowed('audit')
+                  : k === 'courses'
+                    ? allowed('catalogue')
+                    : k === 'retention'
+                      ? allowed('retention')
+                      : true,
+    ),
+    type = tablist.includes(sub) ? sub : tablist[0] || current
+  function nav(key, filter = '') {
+    F(filter)
+    P(key)
+    U('')
+    M(false)
+    J('')
+    location.hash = key
+    window.scrollTo(0, 0)
+  }
+  const open = (type, id) => {
+    J('')
+    O({ type, id })
+  }
+  async function command(type, op, d, r) {
+    const id = await run({ type, op, data: d, ...(r ? { id: r.id, version: r.updated } : {}) })
+    await refresh()
+    V(null)
+    N(
+      op === 'compose'
+        ? 'Communication queued'
+        : type === 'cases' && r && id !== r.id && op !== 'note'
+          ? 'Submitted for independent approval'
+          : 'Changes saved',
+    )
+    if (op === 'convert') O({ type: 'cases', id })
+    return id
+  }
+  const create = (type) => {
+    const fields =
+      ['members', 'roles'].includes(type) && actor.org === internal
+        ? [
+            field('org', 'Workspace', 'select', [
+              [internal, 'Hallbridge'],
+              ...data.agencies.filter((g) => g.status === 'Active').map((g) => [g.id, g.name]),
+            ]),
+            ...forms[type],
+          ]
+        : forms[type]
+    V({
+      title: (type === 'members' ? 'Invite ' : 'New ') + singular[type],
+      kicker: titles[type],
+      fields,
+      initial: {
+        org: actor.org,
+        owner: actor.email,
+        preference: 'Email and WhatsApp',
+        date: new Date().toISOString().slice(0, 10),
+      },
+      submit:
+        type === 'cases'
+          ? 'Save application draft'
+          : type === 'members'
+            ? 'Create invitation'
+            : 'Create ' + singular[type],
+      save: async (d) => {
+        const id = await command(type, 'create', d)
+        O({ type, id })
+      },
+    })
+  }
+  function compose(type, record) {
+    CP({ type, record })
+  }
+  const role =
+    baseRoles.find((r) => r[0] === actor.roleId)?.[1] ||
+    data.roles.find((r) => r.id === actor.roleId)?.name ||
+    'Team member'
+  const count = data.tasks.filter((x) => x.status !== 'Done').length
+  return (
+    <C.Provider
+      value={{
+        actor,
+        data,
+        allowed,
+        nav,
+        open,
+        create,
+        command,
+        form: V,
+        compose,
+        notify: N,
+        refresh,
+      }}
+    >
+      <div className="shell">
+        {menu && (
+          <button aria-label="Close navigation" className="scrim" onClick={() => M(false)} />
+        )}
+        <aside className={menu ? 'shown' : ''}>
+          <Brand />
+          <div className="workspacename">
+            <span className="wsicon">
+              <Building2 size={16} />
+            </span>
+            <span>
+              {actor.org === internal
+                ? 'India admissions'
+                : data.agencies[0]?.name || 'Agency portal'}
+              <small>{demoMode() ? 'Sample workspace' : 'Live workspace'}</small>
+            </span>
+          </div>
+          <nav>
+            {activeGroups.map(([g, links]) => (
+              <div className="navgroup" key={g}>
+                <h3>{g}</h3>
+                {links.map(([k, l, Icon]) => (
+                  <button key={k} className={k === current ? 'active' : ''} onClick={() => nav(k)}>
+                    <Icon size={18} strokeWidth={1.7} />
+                    {l}
+                    {k === 'tasks' && count > 0 && <span className="navcount">{count}</span>}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
+          <button className="profile" onClick={() => J('Account')}>
+            <Avatar name={actor.name} />
+            <span>
+              <b>{actor.name}</b>
+              <small>{role}</small>
+            </span>
+            <ChevronDown size={15} />
+          </button>
+        </aside>
+        <main className="workspace">
+          <header className="top">
+            <button className="icon mobile" aria-label="Open navigation" onClick={() => M(true)}>
+              <Menu size={20} />
+            </button>
+            <div className="crumb">
+              <LayoutDashboard size={15} />
+              Workspace
+              <ChevronRight size={13} />
+              <b>{active[1]}</b>
+            </div>
+            <div className="toptools">
+              <button
+                className="searchlaunch"
+                onClick={() => {
+                  J('Search')
+                  Q('')
+                }}
+              >
+                <Search size={15} />
+                Search workspace<kbd>⌘ K</kbd>
+              </button>
+              <button
+                aria-label="Notifications"
+                className="icon bell"
+                onClick={() => J('Notifications')}
+              >
+                <Bell size={18} />
+                {count > 0 && <i />}
+              </button>
+              <button aria-label="Account" className="avatarbtn" onClick={() => J('Account')}>
+                <Avatar size={32} name={actor.name} />
+              </button>
+            </div>
+          </header>
+          <div className="content">
+            {tablist.length > 0 && (
+              <div className="tabs areaTabs">
+                {tablist.map((t) => (
+                  <button key={t} className={type === t ? 'on' : ''} onClick={() => U(t)}>
+                    {titles[t] || 'Retention'}
+                  </button>
+                ))}
+              </div>
+            )}
+            {current === 'home' ? (
+              <Dashboard />
+            ) : current === 'reports' ? (
+              <Reports />
+            ) : type === 'retention' ? (
+              <Retention />
+            ) : (
+              <RecordList key={type + '-' + filter} type={type} initial={filter} />
+            )}
+          </div>
+        </main>
+      </div>
+      {record && <Record key={record.type + record.id} {...record} close={() => O(null)} />}
+      {spec && <FormDialog spec={spec} close={() => V(null)} />}
+      {composeDialog && <Composer {...composeDialog} close={() => CP(null)} />}
+      {utility && (
+        <Modal title={utility} close={() => J('')}>
+          <div className="pad">
+            {utility === 'Search' ? (
+              <>
+                <label className="search">
+                  <Search size={16} />
+                  <input
+                    autoFocus
+                    placeholder="Search names, references and courses"
+                    value={q}
+                    onChange={(e) => Q(e.target.value)}
+                  />
+                </label>
+                {Object.entries(data)
+                  .flatMap(([t, rows]) =>
+                    rows
+                      .filter(
+                        (r) =>
+                          q &&
+                          [r.id, r.name, r.course, r.subject].some((v) =>
+                            String(v || '')
+                              .toLowerCase()
+                              .includes(q.toLowerCase()),
+                          ),
+                      )
+                      .map((r) => [t, r]),
+                  )
+                  .slice(0, 30)
+                  .map(([t, r]) => (
+                    <button className="listline" key={t + r.id} onClick={() => open(t, r.id)}>
+                      <span>
+                        {r.name || r.subject || r.id}
+                        <small>
+                          {titles[t] || t} · {r.id}
+                        </small>
+                      </span>
+                      <ChevronRight size={15} />
+                    </button>
+                  ))}
+              </>
+            ) : utility === 'Notifications' ? (
+              <>
+                {data.tasks
+                  .filter((t) => t.status !== 'Done')
+                  .map((t) => (
+                    <button key={t.id} className="listline" onClick={() => open('tasks', t.id)}>
+                      {t.name}
+                      <small>{t.due}</small>
+                    </button>
+                  ))}
+                {!count && <Empty text="No outstanding work." />}
+              </>
+            ) : (
+              <>
+                <h3>{actor.name}</h3>
+                <p>
+                  {actor.email} · {role}
+                </p>
+                {demoMode() ? (
+                  <>
+                    <label>
+                      Sample role
+                      <select
+                        value={demoUser()}
+                        onChange={(e) => {
+                          sessionStorage.setItem('hb-user', e.target.value)
+                          location.hash = 'home'
+                          location.reload()
+                        }}
+                      >
+                        {[
+                          ['maya@example.test', 'Administrator'],
+                          ['sara@example.test', 'Agency administrator'],
+                          ['anika@example.test', 'Counsellor'],
+                          ['rohan@example.test', 'Assessor'],
+                        ].map(([k, n]) => (
+                          <option key={k} value={k}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button className="primary" onClick={() => mode(false)}>
+                      Open live sign-in
+                      <ArrowUpRight size={15} />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="secondary"
+                    onClick={async () => {
+                      await signOut(auth)
+                      location.reload()
+                    }}
+                  >
+                    <LogOut size={15} />
+                    Sign out
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+      {toast && (
+        <div role="status" className="toast">
+          <Check size={16} />
+          {toast}
+        </div>
+      )}
+    </C.Provider>
+  )
+}
+function Retention() {
+  const { data, open, form, command } = React.useContext(C),
+    rows = [...data.cases.map((r) => ['cases', r]), ...data.leads.map((r) => ['leads', r])].filter(
+      ([, r]) => r.closed,
+    )
+  return (
+    <>
+      <div className="pagehead">
+        <div>
+          <div className="eyebrow">Administration</div>
+          <h1>
+            Retention review<span>.</span>
+          </h1>
+          <p>Closed records, legal holds and disposal reviews.</p>
+        </div>
+        <button
+          className="secondary"
+          onClick={() =>
+            form({
+              title: 'Approve retention policy',
+              fields: [
+                field('years', 'Years from final closure', 'number'),
+                field('reason', 'Approval reference and rationale', 'textarea'),
+              ],
+              initial: { years: data.policies[0]?.years || 2 },
+              save: (d) => command('policies', 'configure', d),
+            })
+          }
+        >
+          Retention policy
+        </button>
+      </div>
+      <div className="card pad">
+        {rows.map(([t, r]) => (
+          <button key={r.id} className="listline" onClick={() => open(t, r.id)}>
+            {r.name}
+            <small>{r.hold ? 'On hold' : 'Closed ' + r.closed.slice(0, 10)}</small>
+          </button>
+        ))}
+        {!rows.length && <Empty text="No closed records awaiting review." />}
+      </div>
+    </>
+  )
+}
+createRoot(document.getElementById('root')).render(<App />)

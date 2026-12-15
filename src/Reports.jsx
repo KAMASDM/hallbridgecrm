@@ -1,0 +1,155 @@
+import React, { useState, useEffect } from 'react'
+import { Download, ChartNoAxesCombined } from 'lucide-react'
+import { useCRM, Empty, date } from './ui'
+import { reportNames as names } from '../functions/lib/reporting'
+import { run, getReport } from './service'
+export function csv(name, rows) {
+  const safe = (v) => {
+    let s = String(v ?? '')
+    if (/^[=+@\-\t\r]/.test(s)) s = "'" + s
+    return '"' + s.replaceAll('"', '""') + '"'
+  }
+  const url = URL.createObjectURL(
+    new Blob(['\uFEFF' + rows.map((r) => r.map(safe).join(',')).join('\r\n')], {
+      type: 'text/csv;charset=utf-8',
+    }),
+  )
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name + '.csv'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+export default function Reports() {
+  const { allowed, notify } = useCRM(),
+    [tab, T] = useState(names[0]),
+    [filter, F] = useState({}),
+    [group, G] = useState('Agency'),
+    [report, R] = useState(null),
+    [failure, E] = useState('')
+  useEffect(() => {
+    let active = true
+    R(null)
+    E('')
+    getReport({ tab, filter, group })
+      .then((v) => active && R(v))
+      .catch((e) => active && E(e.message))
+    return () => {
+      active = false
+    }
+  }, [tab, filter, group])
+  return (
+    <>
+      <div className="pagehead">
+        <div>
+          <div className="eyebrow">Intelligence</div>
+          <h1>
+            Reports<span>.</span>
+          </h1>
+          <p>Recruitment performance, partner outcomes and operational workload.</p>
+        </div>
+        {allowed('export') && report && (
+          <button
+            className="secondary"
+            onClick={async () => {
+              try {
+                await run({ type: 'cases', op: 'export' })
+                csv(tab, [
+                  [tab, report.dateBasis, report.refreshed],
+                  ...Object.entries(filter).filter(([, v]) => v),
+                  ...report.sections.flatMap((s) => [[s.label], s.head, ...s.rows, []]),
+                ])
+                notify('Report exported')
+              } catch (e) {
+                notify(e.message)
+              }
+            }}
+          >
+            <Download size={16} />
+            Export CSV
+          </button>
+        )}
+      </div>
+      <div className="tabs">
+        {names.map((n) => (
+          <button className={tab === n ? 'on' : ''} key={n} onClick={() => T(n)}>
+            {n}
+          </button>
+        ))}
+      </div>
+      <section className="card filtergrid">
+        {['intake', 'campus', 'level', 'course', 'state', 'city', 'Agency', 'route'].map((k) => (
+          <label key={k}>
+            {k}
+            <select value={filter[k] || ''} onChange={(e) => F({ ...filter, [k]: e.target.value })}>
+              <option value="">All</option>
+              {(report?.choices?.[k] || [filter[k]].filter(Boolean)).map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+        ))}
+        {['from', 'until'].map((k) => (
+          <label key={k}>
+            {k}
+            <input
+              type="date"
+              value={filter[k] || ''}
+              onChange={(e) => F({ ...filter, [k]: e.target.value })}
+            />
+          </label>
+        ))}
+        <label>
+          Breakdown
+          <select value={group} onChange={(e) => G(e.target.value)}>
+            {['Agency', 'campus', 'intake', 'level', 'course', 'state', 'city', 'route'].map(
+              (x) => (
+                <option key={x}>{x}</option>
+              ),
+            )}
+          </select>
+        </label>
+      </section>
+      {failure && <p className="error">{failure}</p>}
+      {!report && !failure && <p>Loading report…</p>}
+      {report?.sections.map(({ label, head, rows }) => (
+        <section className="card reportcard" key={label}>
+          <div className="cardhead">
+            <div>
+              <div className="eyebrow">
+                <ChartNoAxesCombined size={13} />
+                Management information
+              </div>
+              <h2>{label}</h2>
+              <small>
+                {report.dateBasis} · {filter.from || 'Beginning'} to {filter.until || 'present'} ·
+                Refreshed {new Date(report.refreshed).toLocaleString()}
+              </small>
+            </div>
+          </div>
+          <div className="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  {head.map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={i}>
+                    {head.map((_, j) => (
+                      <td key={j}>{r[j] ?? ''}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!rows.length && <Empty />}
+          </div>
+        </section>
+      ))}
+    </>
+  )
+}

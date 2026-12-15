@@ -1,0 +1,204 @@
+import { baseRoles, internal } from '../functions/lib/catalog'
+import { reporting } from '../functions/lib/reporting.js'
+import { initializeApp } from 'firebase/app'
+import { getAuth, connectAuthEmulator } from 'firebase/auth'
+import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions'
+import { command, identity, types, visible, readable } from '../functions/lib/engine.js'
+import { projectRow } from '../functions/lib/operations.js'
+import { sample, SAMPLE_KEY, adminEmail } from './sample'
+const env = import.meta.env
+const app = initializeApp(
+  env.VITE_EMULATORS === 'true'
+    ? {
+        projectId: 'demo-hallbridge',
+        apiKey: 'emulator-only',
+        appId: 'demo',
+        authDomain: 'localhost',
+        storageBucket: 'demo-hallbridge.appspot.com',
+      }
+    : Object.fromEntries(
+        ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].map(
+          (k) => [k, env['VITE_FIREBASE_' + k.replace(/[A-Z]/g, (m) => '_' + m).toUpperCase()]],
+        ),
+      ),
+)
+export const auth = getAuth(app),
+  fn = getFunctions(app, 'asia-south1')
+if (env.VITE_EMULATORS === 'true') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099')
+  connectFunctionsEmulator(fn, '127.0.0.1', 5001)
+}
+const call = async (d) => (await httpsCallable(fn, 'workspace', { timeout: 120000 })(d)).data
+const requestedMode = new URLSearchParams(location.search).get('workspace')
+if (['sample', 'live'].includes(requestedMode)) sessionStorage.setItem('hb-mode', requestedMode)
+export const demoMode = () =>
+  sessionStorage.getItem('hb-mode') === 'sample' ||
+  (!sessionStorage.getItem('hb-mode') && env.DEV && env.VITE_EMULATORS !== 'true')
+export function mode(sample) {
+  sessionStorage.setItem('hb-mode', sample ? 'sample' : 'live')
+  location.assign(location.pathname)
+}
+export const demoUser = () => sessionStorage.getItem('hb-user') || adminEmail
+function sampleDb() {
+  const saved = localStorage.getItem(SAMPLE_KEY)
+  const data = saved ? JSON.parse(saved) : sample()
+  if (!saved) localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
+  for (const t of types) data[t] ??= []
+  const db = {
+    remove(t, k) {
+      data[t] = data[t].filter((r) => r.id !== k)
+    },
+    get: async (t, k) => data[t].find((r) => r.id === k),
+    find: async (t, k, v) => data[t].filter((r) => r[k] === v),
+    put(t, r) {
+      data[t] = [r, ...data[t].filter((v) => v.id !== r.id)]
+    },
+  }
+  return { data, db }
+}
+function workspace(actor, data) {
+  if (actor.grants.includes('access')) {
+    const orgs =
+      actor.org === internal ? [internal, ...data.agencies.map((g) => g.id)] : [actor.org]
+    for (const org of orgs)
+      for (const [key, name, grants] of baseRoles) {
+        if ((org !== internal) !== ['partner', 'agent'].includes(key)) continue
+        if (!data.roles.some((r) => r.org === org && r.preset === key))
+          data.roles.push({
+            id: 'builtin_' + org + '_' + key,
+            preset: key,
+            org,
+            name,
+            grants,
+            created: '',
+            updated: '',
+          })
+      }
+  }
+  return { actor, data }
+}
+export async function load() {
+  if (demoMode()) {
+    const { data, db } = sampleDb(),
+      actor = await identity(db, demoUser())
+    return workspace(
+      actor,
+      Object.fromEntries(
+        types.map((t) => [
+          t,
+          data[t]
+            .filter((r) => visible(actor, t, r) || (t === 'agencies' && r.id === actor.org))
+            .map((r) => projectRow(actor, t, r)),
+        ]),
+      ),
+    )
+  }
+  const actor = await call({ op: 'session' })
+  const rows = await Promise.all(
+    types.map(async (type) => {
+      if (!readable(actor, type)) return [type, []]
+      let rows = [],
+        cursor
+      do {
+        const page = await call({ op: 'list', type, cursor: cursor || null })
+        rows.push(...page.rows)
+        cursor = page.cursor
+      } while (cursor)
+      return [type, rows]
+    }),
+  )
+  return workspace(actor, Object.fromEntries(rows))
+}
+export async function run(c) {
+  if (!demoMode()) {
+    const bytes = new TextEncoder().encode(JSON.stringify([auth.currentUser?.uid, c]))
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) =>
+      x.toString(16).padStart(2, '0'),
+    ).join('')
+    const key = 'hb-request-' + hash,
+      requestId = sessionStorage.getItem(key) || crypto.randomUUID()
+    sessionStorage.setItem(key, requestId)
+    const result = await call({ ...c, requestId })
+    sessionStorage.removeItem(key)
+    return result
+  }
+  return navigator.locks.request(SAMPLE_KEY, async () => {
+    const { data, db } = sampleDb(),
+      a = await identity(db, demoUser())
+    const id = await command(db, a, c, new Date().toISOString(), () => crypto.randomUUID())
+    localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
+    return id
+  })
+}
+function localFiles() {
+  return new Promise((resolve, reject) => {
+    const o = indexedDB.open('hb-sample-files', 1)
+    o.onupgradeneeded = () => o.result.createObjectStore('files')
+    o.onsuccess = () => resolve(o.result)
+    o.onerror = () => reject(o.error)
+  })
+}
+const stagedFiles = new WeakMap()
+export async function upload(file) {
+  if (file.size > 8388608 || !file.size) throw Error('Choose a file between 1 byte and 8 MB.')
+  if (demoMode()) {
+    const db = await localFiles(),
+      path = crypto.randomUUID()
+    await new Promise((res, rej) => {
+      const tx = db.transaction('files', 'readwrite')
+      tx.objectStore('files').put(file, path)
+      tx.oncomplete = res
+      tx.onerror = () => rej(tx.error)
+    })
+    return { path, name: file.name }
+  }
+  const uid = auth.currentUser?.uid
+  if (!uid) throw Error('Sign in again before uploading this file.')
+  const cached = stagedFiles.get(file)
+  if (cached?.uid === uid && cached.expires > Date.now()) return cached.stored
+  const data = await new Promise((res, rej) => {
+    const r = new FileReader()
+    r.onload = () => res(r.result.split(',')[1])
+    r.onerror = rej
+    r.readAsDataURL(file)
+  })
+  const stored = await call({ op: 'uploadFile', base64: data, name: file.name })
+  stagedFiles.set(file, { uid, stored, expires: Date.now() + 60 * 60 * 1000 })
+  return stored
+}
+export async function download(type, id, file) {
+  let url
+  if (demoMode()) {
+    const db = await localFiles(),
+      blob = await new Promise((res, rej) => {
+        const q = db.transaction('files').objectStore('files').get(file.path)
+        q.onsuccess = () => res(q.result)
+        q.onerror = rej
+      })
+    if (!blob) throw Error('File is unavailable')
+    url = URL.createObjectURL(blob)
+  } else url = (await call({ op: 'download', type, id, path: file.path })).url
+  const link = document.createElement('a')
+  link.href = url
+  link.download = file.name
+  link.click()
+  if (demoMode()) setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+export async function getReport(options) {
+  if (!demoMode()) return call({ op: 'report', options })
+  const { data, db } = sampleDb(),
+    a = await identity(db, demoUser())
+  if (!a.grants.includes('reports')) throw Error('Report permission required')
+  return reporting(
+    Object.fromEntries(
+      Object.entries(data).map(([t, rows]) => [
+        t,
+        rows.filter(
+          (r) => a.org === 'hallbridge' || (t === 'agencies' ? r.id === a.org : r.org === a.org),
+        ),
+      ]),
+    ),
+    options,
+  )
+}

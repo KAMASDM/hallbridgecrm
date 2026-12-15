@@ -1,0 +1,308 @@
+import { requiredDocs } from '../functions/lib/documents'
+import { attendanceDays } from '../functions/lib/people.js'
+import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
+import { X, ChevronRight, Inbox, ArrowUpRight } from 'lucide-react'
+import { baseRoles, internal, rights, agencyRights } from '../functions/lib/catalog'
+import { upload } from './service'
+export const C = createContext(null),
+  useCRM = () => useContext(C)
+export const date = (s) =>
+  s
+    ? new Date(s.length === 10 ? s + 'T12:00:00' : s).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+      })
+    : '—'
+export const human = (s) =>
+  String(s || '')
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/^./, (c) => c.toUpperCase())
+export const initials = (n) =>
+  (n || '')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => s[0])
+    .join('')
+    .toUpperCase()
+export function Avatar({ name, size = 34 }) {
+  const n = (name || 'A').charCodeAt(0) % 5
+  return (
+    <span className={'avatar av' + n} style={{ width: size, height: size }}>
+      {initials(name)}
+    </span>
+  )
+}
+export function Badge({ value }) {
+  const s = String(value || '')
+  return (
+    <span
+      className={
+        'badge ' +
+        (/refused|Failed|Blocked|Declined|Rejected|Overdue/i.test(s)
+          ? 'red'
+          : /await|pending|due|Draft|review|Mock/i.test(s)
+            ? 'amber'
+            : /offer|CAS|Approved|Enrolled|Active|Done|Passed|granted|Accepted/i.test(s)
+              ? 'green'
+              : 'blue')
+      }
+    >
+      <i />
+      {s || 'Open'}
+    </span>
+  )
+}
+export function Empty({ text = 'No records match this view.' }) {
+  return (
+    <div className="empty">
+      <Inbox size={25} />
+      <span>{text}</span>
+    </div>
+  )
+}
+export function LinkBtn({ children, onClick }) {
+  return (
+    <button className="link" onClick={onClick}>
+      {children}
+      <ArrowUpRight size={15} />
+    </button>
+  )
+}
+export function Modal({ title, kicker, children, close, wide = false }) {
+  const ref = useRef(null),
+    id = useId()
+  useEffect(() => {
+    const prev = document.activeElement,
+      node = ref.current
+    node.showModal()
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = ''
+      prev?.focus()
+    }
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={id}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <section className={'modal ' + (wide ? 'wide' : '')}>
+        <div className="modalhead">
+          <div>
+            {kicker && <small>{kicker}</small>}
+            <h2 id={id}>{title}</h2>
+          </div>
+          <button aria-label="Close dialog" className="icon" onClick={close}>
+            <X size={19} />
+          </button>
+        </div>
+        {children}
+      </section>
+    </dialog>
+  )
+}
+export function Fields({ fields, values, set }) {
+  const { data, actor } = useCRM()
+  const change = (k, v) =>
+    set((old) => {
+      const next = { ...old, [k]: v }
+      if (
+        fields.some((f) => f.key === 'paidDays') &&
+        ['employee', 'month'].includes(k) &&
+        next.month &&
+        next.employee
+      ) {
+        const emp = data.employees.find((e) => e.id === next.employee)
+        Object.assign(
+          next,
+          attendanceDays(
+            emp,
+            next.month,
+            data.attendance.filter((a) => a.employee === emp.id),
+          ),
+        )
+      }
+      return next
+    })
+  return (
+    <div className="fields">
+      {fields.map((f) => {
+        let opts = f.options
+        if (f.type === 'course')
+          opts = data.courses
+            .filter((x) => x.status === 'Active')
+            .map((x) => [x.id, x.name + ' · ' + x.campus + ' · ' + x.level + ' · ' + x.intake])
+        if (f.type === 'role') {
+          const org = values.org || actor.org
+          opts = [
+            ...baseRoles
+              .filter(
+                ([k, , g]) =>
+                  ['partner', 'agent'].includes(k) === (org !== internal) &&
+                  g.every((p) => actor.grants.includes(p)),
+              )
+              .map(([k, n]) => [k, n]),
+            ...data.roles.filter((r) => r.org === org && !r.preset).map((r) => [r.id, r.name]),
+          ]
+        }
+        if (f.type === 'staff')
+          opts = data.members
+            .filter((r) => r.status === 'Active' && r.org === actor.org)
+            .map((r) => [r.id, r.name])
+        if (f.type === 'employee') opts = data.employees.map((r) => [r.id, r.name])
+        if (f.type === 'permissions' || f.type === 'multi') {
+          const choices =
+            f.type === 'permissions'
+              ? Object.keys(rights).filter(
+                  (k) =>
+                    actor.grants.includes(k) &&
+                    ((values.org || actor.org) === internal || agencyRights.includes(k)),
+                )
+              : opts
+          return (
+            <fieldset key={f.key} className="checkgrid">
+              <legend>{f.label}</legend>
+              {f.key === 'required' && (
+                <p className="span2">
+                  Standard checklist{values.level ? ' (' + values.level + ')' : ''} ·{' '}
+                  {requiredDocs({ level: values.level }).join(', ')}
+                </p>
+              )}
+              {choices.map((k) => (
+                <label key={k}>
+                  <input
+                    type="checkbox"
+                    checked={(values[f.key] || []).includes(k)}
+                    onChange={(e) =>
+                      change(
+                        f.key,
+                        e.target.checked
+                          ? [...(values[f.key] || []), k]
+                          : (values[f.key] || []).filter((x) => x !== k),
+                      )
+                    }
+                  />
+                  {f.type === 'permissions' ? rights[k] : k}
+                </label>
+              ))}
+            </fieldset>
+          )
+        }
+        return (
+          <label
+            key={f.key}
+            className={['textarea', 'course', 'file'].includes(f.type) ? 'span2' : ''}
+          >
+            {f.label}
+            {!f.required && <em>Optional</em>}
+            {opts ? (
+              <select
+                aria-label={f.label}
+                required={f.required}
+                value={values[f.key] || ''}
+                onChange={(e) => change(f.key, e.target.value)}
+              >
+                <option value="">Select…</option>
+                {opts.map((o) => {
+                  const [k, n] = Array.isArray(o) ? o : [o, o]
+                  return (
+                    <option key={k} value={k}>
+                      {n}
+                    </option>
+                  )
+                })}
+              </select>
+            ) : f.type === 'textarea' ? (
+              <textarea
+                aria-label={f.label}
+                required={f.required}
+                value={values[f.key] || ''}
+                onChange={(e) => change(f.key, e.target.value)}
+              />
+            ) : f.type === 'file' ? (
+              <>
+                <input
+                  aria-label={f.label}
+                  type="file"
+                  aria-description="Maximum file size is 8 MB."
+                  required={f.required && !values[f.key]}
+                  onChange={(e) => change(f.key, e.target.files[0])}
+                />
+                <small>Maximum file size 8 MB</small>
+              </>
+            ) : (
+              <input
+                aria-label={f.label}
+                type={f.type || 'text'}
+                required={f.required}
+                min={f.type === 'number' ? 0 : undefined}
+                step={f.type === 'number' ? 'any' : undefined}
+                value={values[f.key] ?? ''}
+                onChange={(e) => change(f.key, e.target.value)}
+              />
+            )}
+          </label>
+        )
+      })}
+    </div>
+  )
+}
+export function FormDialog({ spec, close }) {
+  const [v, set] = useState(spec.initial || {}),
+    [busy, b] = useState(false),
+    [err, error] = useState('')
+  async function submit(e) {
+    e.preventDefault()
+    if (busy) return
+    b(true)
+    error('')
+    try {
+      const keys = [...spec.fields.map((f) => f.key), 'org', 'preset', 'status']
+      const d = Object.fromEntries(keys.filter((k) => v[k] !== undefined).map((k) => [k, v[k]]))
+      for (const f of spec.fields)
+        if (
+          f.type === 'file' &&
+          !f.required &&
+          v[f.key]?.path &&
+          v[f.key] === spec.initial?.[f.key]
+        )
+          delete d[f.key]
+      for (const [key, value] of Object.entries(d))
+        if (value instanceof File) d[key] = await upload(value)
+      await spec.save(d)
+    } catch (ex) {
+      error(ex.message)
+    } finally {
+      b(false)
+    }
+  }
+  return (
+    <Modal title={spec.title} kicker={spec.kicker} close={() => !busy && close()}>
+      <form onSubmit={submit}>
+        <Fields fields={spec.fields} values={v} set={set} />
+        {spec.preview?.(v)}
+        {err && (
+          <p className="error" role="alert">
+            {err}
+          </p>
+        )}
+        <div className="modalfoot">
+          <button type="button" className="secondary" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy}>
+            {busy ? 'Saving…' : spec.submit || 'Save changes'}
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}

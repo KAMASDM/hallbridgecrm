@@ -1,0 +1,239 @@
+export const reportNames = [
+  'Recruitment funnel',
+  'Enrolments by agency',
+  'Adverse outcomes',
+  'YSJ partner report',
+  'Owners’ report',
+  'Agency relationships',
+]
+export const dimensions = [
+  'intake',
+  'campus',
+  'level',
+  'course',
+  'state',
+  'city',
+  'Agency',
+  'route',
+]
+const rate = (n, d) => (d ? ((100 * n) / d).toFixed(1) + '%' : '')
+const reached = (a, stage) => a.stage === stage || a.history?.some((e) => e.stage === stage)
+export function reporting(
+  data,
+  { tab = reportNames[0], filter = {}, group = 'Agency' } = {},
+  now = new Date().toISOString(),
+) {
+  if (!reportNames.includes(tab) || !dimensions.includes(group))
+    throw Error('Unknown report or breakdown')
+  const agencies = new Map(data.agencies.map((g) => [g.id, g])),
+    by = (k, a) =>
+      k === 'Agency' ? (a.route === 'Direct' ? 'Direct' : agencies.get(a.org)?.name || a.org) : a[k]
+  const within = (dt) =>
+    !!dt &&
+    (!filter.from || dt.slice(0, 10) >= filter.from) &&
+    (!filter.until || dt.slice(0, 10) <= filter.until)
+  const fits = (r) => dimensions.every((k) => !filter[k] || by(k, r) === filter[k])
+  const choices = Object.fromEntries(
+    dimensions.map((k) => [
+      k,
+      [...new Set(data.cases.map((a) => by(k, a)).filter(Boolean))].sort(),
+    ]),
+  )
+  const apps = data.cases.filter((a) => within(a.submitted) && fits(a)),
+    appById = new Map(data.cases.map((a) => [a.id, a]))
+  const leads = data.leads.filter(
+    (l) => within(l.created) && fits({ ...appById.get(l.caseId), ...l, route: 'Direct' }),
+  )
+  const groups = new Map()
+  for (const a of apps) {
+    const key = by(group, a) || 'Unspecified'
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(a)
+  }
+  const count = (l, s) => l.filter((a) => reached(a, s)).length
+  const intakeTasks = data.tasks.filter((t) => {
+    const r = appById.get(t.caseId)
+    return t.status !== 'Done' && (!r ? !dimensions.some((k) => filter[k]) : fits(r))
+  })
+  const metrics = [],
+    summary = (label, header, rows) => metrics.push({ label, head: header, rows })
+  const dateBasis =
+    tab === reportNames[5]
+      ? 'Agency creation dates and message timestamps'
+      : 'Application submission dates and direct enquiry capture dates'
+  if (tab === reportNames[0]) {
+    const converted = leads.filter((l) => l.status === 'Converted').length
+    summary(
+      tab,
+      ['Milestone', 'Count', 'Denominator', 'Rate'],
+      [
+        ['Direct enquiries', leads.length, '', ''],
+        ['Direct leads converted', converted, leads.length, rate(converted, leads.length)],
+        ['Direct applications', apps.filter((a) => a.route === 'Direct').length, '', ''],
+        ['Agency applications', apps.filter((a) => a.route === 'Agency').length, '', ''],
+        ['Distinct students', new Set(apps.map((a) => a.studentId || a.id)).size, '', ''],
+        ...[
+          'Conditional offer',
+          'Mock PCI',
+          'Formal PCI',
+          'PCI passed',
+          'PCI failed',
+          'Payment',
+          'CAS issued',
+          'Visa submitted',
+          'Visa granted',
+          'Enrolled',
+        ].map((s) => {
+          const n =
+            s === 'Formal PCI'
+              ? apps.filter((a) =>
+                  a.history.some(
+                    (e) =>
+                      e.action === 'Record formal PCI' ||
+                      ['Formal PCI', 'PCI passed', 'PCI failed'].includes(e.stage),
+                  ),
+                ).length
+              : count(apps, s)
+          return [s, n, apps.length, rate(n, apps.length)]
+        }),
+      ],
+    )
+  } else if (tab === reportNames[2]) {
+    const rows = []
+    for (const [key, l] of groups)
+      for (const stage of ['Rejected', 'PCI failed', 'Visa refused']) {
+        const reasons = new Map()
+        for (const a of l.filter((r) => reached(r, stage))) {
+          const e = a.history.find((v) => v.stage === stage)
+          const reason = e?.reason || e?.notes || 'Unspecified'
+          reasons.set(reason, 1 + (reasons.get(reason) || 0))
+        }
+        for (const [reason, n] of reasons)
+          rows.push([key, stage, reason, n, l.length, rate(n, l.length)])
+      }
+    summary(tab, [group, 'Outcome', 'Reason', 'Count', 'Submitted', 'Rate'], rows)
+  } else if (tab === reportNames[5]) {
+    const list = data.agencies.filter((g) => !filter.Agency || g.name === filter.Agency)
+    summary(
+      'Agency status',
+      ['New in period', 'Active', 'Blocked', 'Under review'],
+      [
+        [
+          list.filter((g) => within(g.created)).length,
+          ...['Active', 'Blocked', 'In review'].map(
+            (s) => list.filter((g) => g.status === s).length,
+          ),
+        ],
+      ],
+    )
+    summary(
+      'Agency relationships',
+      ['Agency', 'Status', 'Updates', 'Concerns', 'Resolved', 'Appreciation', 'Open tasks'],
+      list.map((g) => {
+        const m = data.messages.filter((m) => m.org === g.id && within(m.created))
+        return [
+          g.name,
+          g.status,
+          ...['agency', 'concern'].map((k) => m.filter((x) => x.category === k).length),
+          m.filter((x) => x.category === 'concern' && x.resolution === 'Resolved').length,
+          m.filter((x) => x.category === 'appreciation').length,
+          intakeTasks.filter((t) => appById.get(t.caseId)?.org === g.id).length,
+        ]
+      }),
+    )
+  } else {
+    const partner = tab === reportNames[3],
+      owners = tab === reportNames[4]
+    summary(
+      tab,
+      [
+        group,
+        'Applications',
+        'Offers',
+        'Enrolled',
+        'Conversion',
+        ...(partner
+          ? ['PCI passed', 'CAS issued', 'Visa submitted', 'Visa granted', 'Visa refused']
+          : []),
+        ...(owners ? ['Unassigned', 'Overdue cases', 'Adverse outcomes'] : []),
+      ],
+      [...groups].map(([key, l]) => [
+        key,
+        l.length,
+        count(l, 'Conditional offer'),
+        count(l, 'Enrolled'),
+        rate(count(l, 'Enrolled'), l.length),
+        ...(partner
+          ? ['PCI passed', 'CAS issued', 'Visa submitted', 'Visa granted', 'Visa refused'].map(
+              (s) => count(l, s),
+            )
+          : []),
+        ...(owners
+          ? [
+              l.filter((a) => !a.owner && !a.closed).length,
+              l.filter((a) => a.due && a.due < now.slice(0, 10) && !a.closed).length,
+              l.filter((a) => ['Rejected', 'PCI failed', 'Visa refused'].some((s) => reached(a, s)))
+                .length,
+            ]
+          : []),
+      ]),
+    )
+    if (owners) {
+      const spans = new Map()
+      for (const a of apps) {
+        let stage = 'Draft',
+          start = a.created
+        for (const e of a.history || []) {
+          if (e.stage && e.stage !== stage) {
+            const span = spans.get(stage) || []
+            span.push(Math.max(0, Date.parse(e.at) - Date.parse(start)) / 86400000)
+            spans.set(stage, span)
+            stage = e.stage
+            start = e.at
+          }
+        }
+        if (!a.closed) {
+          const span = spans.get(stage) || []
+          span.push(Math.max(0, Date.parse(now) - Date.parse(start)) / 86400000)
+          spans.set(stage, span)
+        }
+      }
+      summary(
+        'Time spent at each stage',
+        ['Stage', 'Observations', 'Average days'],
+        [...spans].map(([k, l]) => [
+          k,
+          l.length,
+          (l.reduce((n, v) => n + v, 0) / l.length).toFixed(1),
+        ]),
+      )
+      summary(
+        'Workload',
+        ['Unassigned applications', 'Overdue work items', 'Overdue lead follow-ups'],
+        [
+          [
+            apps.filter((a) => !a.owner && !a.closed).length,
+            intakeTasks.filter((t) => t.due < now.slice(0, 10)).length,
+            leads.filter(
+              (l) => !['Closed', 'Converted'].includes(l.status) && l.due < now.slice(0, 10),
+            ).length,
+          ],
+        ],
+      )
+    }
+    if (partner) {
+      const relevant = data.messages.filter(
+        (m) => within(m.created) && (!filter.Agency || agencies.get(m.org)?.name === filter.Agency),
+      )
+      summary(
+        'Partner communications',
+        ['Category', 'Communications'],
+        ['agency', 'concern', 'appreciation'].map((c) => [
+          c,
+          relevant.filter((m) => m.category === c).length,
+        ]),
+      )
+    }
+  }
+  return { sections: metrics, choices, dateBasis, refreshed: now }
+}

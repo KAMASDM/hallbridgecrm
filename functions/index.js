@@ -1,0 +1,358 @@
+import { moveDate, reportPeriod, reportMessage } from './lib/schedules.js'
+import { hrAccess, hrCan } from './lib/people.js'
+import { reporting } from './lib/reporting.js'
+import { initializeApp } from 'firebase-admin/app'
+import { getFirestore, FieldPath, Filter, FieldValue } from 'firebase-admin/firestore'
+import { getStorage } from 'firebase-admin/storage'
+import { projectRow } from './lib/operations.js'
+import { onSchedule } from 'firebase-functions/v2/scheduler'
+import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https'
+import { randomUUID, createHash } from 'node:crypto'
+import { command, identity, types, visible, readable, has, must } from './lib/engine.js'
+import { internal } from './lib/catalog.js'
+import { hrTypes } from './lib/forms.js'
+initializeApp()
+const fs = getFirestore()
+const coll = (t) => fs.collection('hb_' + t)
+const repo = (txn) => {
+  const writes = new Map(),
+    original = new Map()
+  const fetch = (q) => (txn ? txn.get(q) : q.get())
+  const remember = (d) => {
+    const item = d.data()
+    original.set(d.ref.path, item)
+    return item
+  }
+  return {
+    async get(t, id) {
+      if (typeof id !== 'string' || !id || id.includes('/')) return null
+      const ref = coll(t).doc(id)
+      return writes.has(ref.path) ? writes.get(ref.path).row : remember(await fetch(ref)) || null
+    },
+    async find(t, k, v) {
+      return (await fetch(coll(t).where(k, '==', v))).docs.map(remember)
+    },
+    put(t, row) {
+      const ref = coll(t).doc(row.id)
+      writes.set(ref.path, { ref, row })
+    },
+    remove(t, id) {
+      const ref = coll(t).doc(id)
+      writes.set(ref.path, { ref })
+    },
+    async flush() {
+      const edits = []
+      for (const { ref, row } of writes.values()) {
+        const before = new Set(fileRefs(original.get(ref.path)).map((f) => f.path)),
+          after = new Set(fileRefs(row).map((f) => f.path))
+        for (const path of new Set([...before, ...after]))
+          if (before.has(path) !== after.has(path)) {
+            const object = coll('objects').doc(path.split('/').at(-1)),
+              state = (await txn.get(object)).data()
+            if (after.has(path))
+              must(state && !state.deleting, 'This file has expired. Upload it again.')
+            edits.push({
+              object,
+              patch: {
+                path,
+                refs: after.has(path)
+                  ? FieldValue.arrayUnion(ref.path)
+                  : FieldValue.arrayRemove(ref.path),
+                reviewAfter: new Date(Date.now() + 86400000),
+              },
+            })
+          }
+      }
+      for (const { object, patch } of edits) txn.set(object, patch, { merge: true })
+      for (const { ref, row } of writes.values()) {
+        if (row) txn.set(ref, row)
+        else txn.delete(ref)
+      }
+    },
+  }
+}
+function fileRefs(obj) {
+  if (!obj || typeof obj !== 'object') return []
+  if (typeof obj.path === 'string' && typeof obj.name === 'string') return [obj]
+  return Object.values(obj).flatMap(fileRefs)
+}
+const digest = (value) => createHash('sha256').update(value).digest('hex')
+export const evidence = onRequest({ region: 'asia-south1', maxInstances: 10 }, async (req, res) => {
+  try {
+    const key = String(req.query.key || '')
+    must(key.length === 72)
+    const ticket = (await coll('downloads').doc(digest(key)).get()).data()
+    must(ticket && ticket.expires.toMillis() > Date.now(), 'Download expired')
+    const db = repo(),
+      a = await identity(db, ticket.email),
+      row = await db.get(ticket.type, ticket.id)
+    must(
+      row &&
+        visible(a, ticket.type, row) &&
+        fileRefs(projectRow(a, ticket.type, row)).some((f) => f.path === ticket.path),
+    )
+    const file = getStorage().bucket().file(ticket.path),
+      [bytes] = await file.download()
+    const audit = coll('audit').doc()
+    await audit.set({
+      id: audit.id,
+      org: a.org,
+      name: 'Evidence downloaded',
+      reference: ticket.id,
+      actor: a.name,
+      email: a.email,
+      created: new Date().toISOString(),
+    })
+    res
+      .set({
+        'Cache-Control': 'private, no-store',
+        'Content-Disposition':
+          "attachment; filename*=UTF-8''" + encodeURIComponent(ticket.name).replace(/'/g, '%27'),
+        'Content-Type': 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
+      })
+      .send(bytes)
+  } catch {
+    res.set('Cache-Control', 'no-store').status(403).send('Download expired or unavailable.')
+  }
+})
+async function buildReport(a, db, options) {
+  const pairs = await Promise.all(
+    ['cases', 'leads', 'messages', 'agencies', 'tasks'].map(async (t) => {
+      if (a.org !== internal && t === 'agencies')
+        return [t, [await db.get(t, a.org)].filter(Boolean)]
+      const q = a.org === internal ? coll(t) : coll(t).where('org', '==', a.org)
+      const rows = []
+      for await (const row of q.stream()) rows.push(row.data())
+      return [t, rows]
+    }),
+  )
+  return reporting(Object.fromEntries(pairs), options)
+}
+async function prepareScheduledReports(today) {
+  const due = await coll('schedules').where('nextRun', '<=', today).get()
+  for (const doc of due.docs) {
+    const s = doc.data()
+    if (s.status !== 'Active') continue
+    let owner
+    try {
+      owner = await identity(repo(), s.createdBy)
+      must(
+        owner.org === internal &&
+          ['scheduleReports', 'export', 'reports'].every((p) => has(owner, p)),
+      )
+    } catch {
+      await doc.ref.update({ status: 'Paused', reason: 'Schedule owner access requires review' })
+      continue
+    }
+    const filter = reportPeriod(s.nextRun, s.cadence, s.previousDue),
+      report = await buildReport(owner, repo(), { tab: s.report, group: s.group, filter }),
+      message = reportMessage(s, report, filter)
+    await fs.runTransaction(async (tx) => {
+      const live = (await tx.get(doc.ref)).data()
+      if (live.status !== 'Active' || live.nextRun !== s.nextRun || live.updated !== s.updated)
+        return
+      const now = new Date().toISOString(),
+        id = 'report_' + s.id + '_' + s.nextRun
+      tx.set(coll('messages').doc(id), {
+        id,
+        org: internal,
+        channel: 'Email',
+        category: 'report',
+        name: s.recipient,
+        destination: s.email,
+        reference: s.id,
+        actor: 'Scheduled reports',
+        direction: 'Outgoing',
+        status: 'Queued',
+        ...message,
+        created: now,
+        updated: now,
+      })
+      tx.update(doc.ref, {
+        lastRun: now,
+        previousDue: s.nextRun,
+        anchorDay: s.anchorDay || Number(s.nextRun.slice(-2)),
+        nextRun: moveDate(s.nextRun, s.cadence, 1, s.anchorDay),
+        updated: now,
+      })
+      tx.set(coll('audit').doc(id), {
+        id,
+        org: internal,
+        actor: 'Scheduled reports',
+        name: 'Report prepared for ' + s.email,
+        reference: s.id,
+        created: now,
+        updated: now,
+      })
+    })
+  }
+}
+export const workspace = onCall(
+  { region: 'asia-south1', maxInstances: 10, memory: '512MiB' },
+  async (req) => {
+    try {
+      const { auth, data } = req
+      must(auth?.token.email_verified, 'Sign in with a verified email address.')
+      const session = async (db) => identity(db, auth.token.email)
+      const db = repo(),
+        a = await session(db),
+        t = data.type
+      if (data.op === 'session') return a
+      if (data.op === 'report') {
+        must(has(a, 'reports'))
+        return buildReport(a, db, data.options)
+      }
+      if (data.op === 'list') {
+        must(types.includes(t), 'Unknown collection')
+        if (!readable(a, t)) return { rows: [], cursor: null }
+        let q = coll(t)
+        if (a.org !== internal) {
+          if (t === 'agencies')
+            return { rows: [await db.get(t, a.org)].filter(Boolean), cursor: null }
+          if (t !== 'courses') q = q.where('org', '==', a.org)
+        }
+        if (hrTypes.includes(t) && !hrCan(a, t) && !(t === 'employees' && hrAccess(a))) {
+          const own = Filter.where(t === 'employees' ? 'email' : 'employeeEmail', '==', a.email)
+          q = q.where(
+            ['employees', 'attendance', 'appraisals', 'bonuses', 'warnings', 'lifecycle'].includes(
+              t,
+            )
+              ? Filter.or(own, Filter.where('manager', '==', a.email))
+              : own,
+          )
+        }
+        q = q.orderBy(FieldPath.documentId()).limit(200)
+        if (data.cursor) q = q.startAfter(String(data.cursor))
+        const page = await q.get()
+        return {
+          rows: page.docs
+            .map((d) => d.data())
+            .filter((r) => visible(a, t, r))
+            .map((r) => projectRow(a, t, r)),
+          cursor: page.size === 200 ? page.docs.at(-1).id : null,
+        }
+      }
+      if (data.op === 'uploadFile') {
+        must(
+          ['upload', 'progress', 'offer', 'hr', 'hrDocs', 'agencies', 'messages'].some((p) =>
+            has(a, p),
+          ),
+        )
+        const buffer = Buffer.from(data.base64, 'base64')
+        must(buffer.length > 0 && buffer.length <= 8 * 1024 * 1024, 'Files must be 8 MB or smaller')
+        const path = 'evidence/' + auth.uid + '/' + randomUUID()
+        await coll('objects')
+          .doc(path.split('/').at(-1))
+          .create({ path, refs: [], reviewAfter: new Date(Date.now() + 86400000) })
+        await getStorage()
+          .bucket()
+          .file(path)
+          .save(buffer, {
+            resumable: false,
+            contentType: 'application/octet-stream',
+            metadata: { cacheControl: 'private,no-store' },
+          })
+        return { path, name: String(data.name).slice(0, 250) }
+      }
+      if (data.op === 'download') {
+        must(types.includes(t))
+        const row = await db.get(t, data.id)
+        must(
+          row &&
+            visible(a, t, row) &&
+            fileRefs(projectRow(a, t, row)).some((f) => f.path === data.path),
+        )
+        const file = fileRefs(projectRow(a, t, row)).find((f) => f.path === data.path),
+          key = randomUUID() + randomUUID()
+        await coll('downloads')
+          .doc(digest(key))
+          .create({
+            path: file.path,
+            name: file.name,
+            type: t,
+            id: data.id,
+            email: a.email,
+            expires: new Date(Date.now() + 120000),
+          })
+        const project = process.env.GCLOUD_PROJECT,
+          host =
+            process.env.FUNCTIONS_EMULATOR === 'true'
+              ? 'http://127.0.0.1:5001/' + project + '/asia-south1'
+              : 'https://asia-south1-' + project + '.cloudfunctions.net'
+        const url = host + '/evidence?key=' + key
+        return { url }
+      }
+      must(/^[a-zA-Z0-9-]{20,60}$/.test(data.requestId), 'Missing request identifier')
+      const attachments = fileRefs(data.data)
+      for (const f of attachments) {
+        must(
+          f.path.startsWith('evidence/' + auth.uid + '/') &&
+            (await getStorage().bucket().file(f.path).exists())[0],
+          'Upload evidence from your account',
+        )
+      }
+      return await fs.runTransaction(async (tx) => {
+        const db = repo(tx),
+          actor = await session(db),
+          receipt = coll('requests').doc(auth.uid + '_' + data.requestId)
+        const prior = await tx.get(receipt)
+        if (prior.exists) return prior.data().id
+        const id = await command(db, actor, data, new Date().toISOString(), randomUUID)
+        await db.flush()
+        tx.create(receipt, { id, at: new Date() })
+        return id
+      })
+    } catch (e) {
+      if (e instanceof HttpsError) throw e
+      throw new HttpsError('failed-precondition', e.message || 'Request failed')
+    }
+  },
+)
+
+export const housekeeping = onSchedule(
+  {
+    region: 'asia-south1',
+    schedule: 'every day 03:15',
+    timeoutSeconds: 540,
+    timeZone: 'Asia/Kolkata',
+    retryCount: 3,
+  },
+  async () => {
+    const expired = await coll('downloads').where('expires', '<', new Date()).limit(400).get()
+    const batch = fs.batch()
+    for (const link of expired.docs) batch.delete(link.ref)
+    await batch.commit()
+    const objects = await coll('objects').where('reviewAfter', '<=', new Date()).limit(300).get()
+    for (const item of objects.docs) {
+      const path = await fs.runTransaction(async (tx) => {
+        const r = (await tx.get(item.ref)).data()
+        if (!r) return null
+        if (r.refs?.length) {
+          tx.update(item.ref, { reviewAfter: FieldValue.delete() })
+          return null
+        }
+        tx.update(item.ref, { deleting: true })
+        return r.path
+      })
+      if (path) {
+        await getStorage().bucket().file(path).delete({ ignoreNotFound: true })
+        await item.ref.delete()
+      }
+    }
+    await fs.runTransaction(async (tx) => {
+      const db = repo(tx)
+      await command(
+        db,
+        { email: 'scheduler', name: 'Scheduled review', org: internal, grants: ['assign'] },
+        { type: 'tasks', op: 'stalled' },
+        new Date().toISOString(),
+        randomUUID,
+      )
+      await db.flush()
+    })
+    await prepareScheduledReports(
+      new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+    )
+  },
+)

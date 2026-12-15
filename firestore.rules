@@ -1,0 +1,7 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Callable functions authorize requests and commit records and audit entries together.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

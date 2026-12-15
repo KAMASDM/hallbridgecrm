@@ -1,0 +1,42 @@
+# Dependencies, build output and caches
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.secret.local
+.runtimeconfig.json
+*-firebase-adminsdk-*.json
+serviceAccountKey*.json
+service-account*.json
+application_default_credentials.json
+*.pem
+*.p12
+*.pfx
+*.key
+
+# Firebase tooling and local data exports
+.firebase/
+firebase-export-*/
+emulator-data/
+emulator-export*/
+backups/
+
+# Logs and browser test output
+*.log
+test-results/
+playwright-report/
+playwright/.auth/
+blob-report/
+
+# System and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

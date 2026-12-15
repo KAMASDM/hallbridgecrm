@@ -1,0 +1,175 @@
+import { internal, stages, requiredDocs } from '../functions/lib/catalog.js'
+import { types } from '../functions/lib/engine.js'
+export const SAMPLE_KEY = 'hallbridge.sample.v1'
+export const shift = (n) => new Date(Date.now() + n * 86400000).toISOString()
+export const adminEmail = 'maya@example.test'
+export function sample() {
+  const s = Object.fromEntries(types.map((t) => [t, []])),
+    stamp = shift(-1)
+  const add = (t, id, p) => s[t].push({ org: internal, created: stamp, updated: stamp, id, ...p })
+  for (const [key, name] of [
+    ['north', 'Northstar Overseas'],
+    ['meridian', 'Meridian Education'],
+    ['atlas', 'Atlas Study Abroad'],
+  ])
+    add('agencies', key, {
+      name,
+      contact: 'Partner desk',
+      email: key + '@example.test',
+      phone: '+919000000001',
+      preference: 'Email and WhatsApp',
+      announcements: 'Opted in',
+      city: 'Mumbai',
+      state: 'Maharashtra',
+      status: 'Active',
+    })
+  for (const [name, email, roleId, org] of [
+    ['Maya Shah', adminEmail, 'administrator', internal],
+    ['Rohan Mehta', 'rohan@example.test', 'assessor', internal],
+    ['Anika Rao', 'anika@example.test', 'counsellor', internal],
+    ['Sara Patel', 'sara@example.test', 'partner', 'north'],
+  ])
+    add('members', email, { name, email, roleId, org, status: 'Active' })
+  const courses = [
+    ['Business Management', 'York', 'UG'],
+    ['Computer Science', 'London', 'PG'],
+    ['International Business', 'London', 'PG'],
+    ['Data Science', 'York', 'PG'],
+    ['Psychology', 'York', 'UG'],
+    ['Project Management', 'London', 'PG'],
+  ]
+  courses.forEach(([name, campus, level], i) =>
+    add('courses', 'cr' + i, {
+      name,
+      campus,
+      level,
+      intake: 'September 2027',
+      required: requiredDocs({ level }),
+      status: 'Active',
+    }),
+  )
+  const first = [
+      'Aanya',
+      'Arjun',
+      'Ishaan',
+      'Diya',
+      'Kabir',
+      'Meera',
+      'Riya',
+      'Vihaan',
+      'Sana',
+      'Dev',
+      'Aarav',
+      'Tara',
+      'Zoya',
+      'Neil',
+      'Anaya',
+      'Veda',
+    ],
+    last = ['Patel', 'Sharma', 'Mehta', 'Iyer', 'Singh', 'Nair', 'Desai', 'Rao', 'Kapoor']
+  for (let i = 0; i < 72; i++) {
+    const course = s.courses[i % courses.length],
+      org = [internal, 'north', 'meridian', 'atlas', internal][i % 5],
+      stage = [
+        'Assessment',
+        'Submitted',
+        'Conditional offer',
+        'Awaiting documents',
+        'Mock PCI',
+        'Visa granted',
+        'Enrolled',
+        'CAS issued',
+        'Payment',
+        'Ready for decision',
+        'PCI passed',
+        'Draft',
+      ][i % 12],
+      name = first[i % first.length] + ' ' + last[(i + Math.floor(i / first.length)) % last.length],
+      since = shift(-Math.floor(i / 6)),
+      created = shift(-((i * 11) % 147)),
+      ref = 'HB-' + (27090 - i)
+    add('cases', ref, {
+      org,
+      name,
+      studentId: 'ST-' + (1402 + i),
+      courseId: course.id,
+      course: course.name,
+      campus: course.campus,
+      level: course.level,
+      intake: course.intake,
+      stage,
+      owner: i % 7 === 1 ? '' : s.members[i % 3].email,
+      required: course.required,
+      docs: Object.fromEntries(
+        course.required.map((k) => [
+          k,
+          { status: stage === 'Draft' ? 'Missing' : 'Accepted', versions: [] },
+        ]),
+      ),
+      route: org === internal ? 'Direct' : 'Agency',
+      email: 'student' + i + '@example.test',
+      phone: '+919000000123',
+      preference: 'Email and WhatsApp',
+      state: ['Maharashtra', 'Gujarat', 'Karnataka'][i % 3],
+      city: ['Mumbai', 'Ahmedabad', 'Bengaluru'][i % 3],
+      created,
+      updated: since,
+      stageSince: since,
+      ...(stage === 'Draft' ? {} : { submitted: created }),
+      history: [
+        { action: 'Application created', at: created, actor: 'Maya Shah' },
+        ...stages
+          .slice(1, Math.max(1, stages.indexOf(stage) + 1))
+          .map((stage) => ({ action: stage, stage, at: since, actor: 'Rohan Mehta' })),
+      ],
+      next: 'Review application',
+      due: shift((i % 5) - 2).slice(0, 10),
+    })
+  }
+  ;[
+    ['Review passport replacement', -1],
+    ['Schedule mock PCI', 0],
+    ['Verify deposit receipt', 0],
+    ['Follow up on offer conditions', 1],
+    ['Confirm travel dates', 2],
+  ].forEach(([name, offset], i) =>
+    add('tasks', 'task' + i, {
+      name,
+      owner: s.members[i % 3].email,
+      caseId: s.cases[i].id,
+      due: shift(offset).slice(0, 10),
+      status: 'To do',
+    }),
+  )
+  s.members
+    .slice(0, 3)
+    .forEach((m, i) =>
+      add('employees', 'emp' + i, {
+        name: m.name,
+        email: m.email,
+        employeeEmail: m.email,
+        position: ['Admissions director', 'Assessor', 'Counsellor'][i],
+        department: 'Admissions',
+        date: '2025-01-06',
+        basic: '45000',
+        hra: '18000',
+        special: '4000',
+        status: 'Active',
+      }),
+    )
+  add('leads', 'lead1', {
+    ...Object.fromEntries(
+      ['name', 'email', 'phone', 'state', 'city', 'preference'].map((k) => [k, s.cases[2][k]]),
+    ),
+    name: 'Kavya Bose',
+    email: 'kavya@example.test',
+    owner: adminEmail,
+    source: 'Education fair',
+    interest: 'MSc Data Science',
+    next: 'Schedule counselling',
+    due: shift(1).slice(0, 10),
+    status: 'New',
+    history: [],
+  })
+  return s
+}

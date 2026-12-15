@@ -1,0 +1,1362 @@
+import { documentFields, visaRequired, casRequired } from './documents.js'
+import { reviewFields, finalReviewFields, hrCan, hrAccess } from './people.js'
+import {
+  autoTasks,
+  planned,
+  effectivePay,
+  salaryFields,
+  settlementFields,
+  retentionDate,
+  isStalled,
+} from './operations.js'
+import {
+  actions,
+  agencyRights,
+  baseRoles,
+  categories,
+  internal,
+  renderMessage,
+  requiredDocs,
+  rights,
+} from './catalog.js'
+import { forms, hrTypes } from './forms.js'
+export const types = [
+  ...Object.keys(forms),
+  'messages',
+  'audit',
+  'notes',
+  'flags',
+  'policies',
+  'disposals',
+  'approvals',
+]
+const fail = (m) => {
+  throw Error(m)
+}
+export const must = (ok, m = 'Permission denied') => {
+  if (!ok) fail(m)
+}
+export const norm = (s) =>
+  String(s || '')
+    .trim()
+    .toLowerCase()
+export const has = (a, p) => a.grants.includes(p)
+const scope = (a, r) => a.org === internal || a.org === r.org
+const need = (a, p) => must(has(a, p))
+export const readRights = {
+  schedules: 'scheduleReports',
+  cases: 'admissions',
+  leads: 'leads',
+  tasks: 'tasks',
+  agencies: 'agencies',
+  roles: 'access',
+  members: 'access',
+  messages: 'messages',
+  courses: 'admissions',
+  notes: 'assess',
+  controls: 'catalogue',
+  offerTemplates: 'offer',
+  approvals: 'approve',
+  audit: 'audit',
+  flags: 'assess',
+  policies: 'retention',
+  disposals: 'retention',
+}
+const createRights = {
+  ...readRights,
+  cases: 'intake',
+  courses: 'catalogue',
+  offerTemplates: 'catalogue',
+}
+export function readable(a, t) {
+  if (t === 'agencies' && a.org !== internal) return true
+  if (t === 'offerTemplates') return has(a, 'catalogue') || has(a, 'offer')
+  if (t === 'controls')
+    return a.org === internal && ['catalogue', 'assess', 'progress', 'offer'].some((p) => has(a, p))
+  if (t === 'courses') return ['intake', 'admissions', 'catalogue'].some((p) => has(a, p))
+  if (t === 'members' && has(a, 'tasks')) return true
+  if (hrTypes.includes(t))
+    return (
+      a.org === internal && (hrCan(a, t) || (t === 'employees' && hrAccess(a)) || has(a, 'self'))
+    )
+  return has(a, readRights[t])
+}
+export function visible(a, t, r) {
+  if (t === 'agencies' && a.org !== internal) return r.id === a.org
+  if (!scope(a, r) && t !== 'courses') return false
+  if (t === 'controls' || t === 'offerTemplates') return readable(a, t)
+  if (t === 'messages' && r.category === 'report')
+    return a.org === internal && has(a, 'scheduleReports')
+  if (t === 'messages' && a.org !== internal)
+    return (
+      has(a, 'messages') &&
+      (r.shared === true ||
+        r.actorOrg === a.org ||
+        (r.category === 'invitation' && r.destination === a.email))
+    )
+  if (t === 'courses') return has(a, 'admissions') || has(a, 'catalogue') || has(a, 'intake')
+  if (hrTypes.includes(t))
+    return (
+      a.org === internal &&
+      (hrCan(a, t) ||
+        (t === 'employees' && hrAccess(a)) ||
+        (has(a, 'self') &&
+          (t === 'employees'
+            ? r.email === a.email || r.manager === a.email
+            : r.employeeEmail === a.email ||
+              (r.manager === a.email &&
+                ['attendance', 'appraisals', 'warnings', 'bonuses', 'lifecycle'].includes(t))) &&
+          !(
+            t === 'bonuses' &&
+            r.employeeEmail === a.email &&
+            ['Proposed', 'Declined'].includes(r.status)
+          ) &&
+          !(t === 'employeeDocs' && r.visibility === 'HR only') &&
+          !(t === 'payroll' && r.status === 'Draft')))
+    )
+  if (t === 'agencies' && a.org !== internal) return r.id === a.org
+  if (t === 'members' && a.org === r.org && has(a, 'tasks')) return true
+  return has(a, readRights[t])
+}
+export function validate(fields, input) {
+  const data = {}
+  for (const f of fields) {
+    const v = input[f.key]
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) {
+      must(!f.required, 'Enter ' + f.label.toLowerCase())
+      continue
+    }
+    if (f.type === 'file') {
+      must(
+        typeof v === 'object' && typeof v.path === 'string' && typeof v.name === 'string',
+        'Upload a file',
+      )
+      data[f.key] = { path: v.path, name: v.name.slice(0, 250) }
+      continue
+    }
+    if (f.type === 'permissions' || f.type === 'multi') {
+      must(
+        Array.isArray(v) &&
+          v.every((x) => typeof x === 'string' && (!f.options || f.options.includes(x))),
+        'Invalid selection',
+      )
+      data[f.key] = [...new Set(v)]
+      continue
+    }
+    must(typeof v === 'string' || typeof v === 'number', 'Invalid ' + f.label)
+    const s = String(v).trim()
+    must(s.length <= 8000 && (!f.required || s.length), 'Invalid ' + f.label)
+    if (f.type === 'email')
+      must(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s), 'Enter a valid email address')
+    if (f.type === 'tel') must(/^\+[\d ()-]{7,20}$/.test(s), 'Include the phone country code')
+    if (f.type === 'number') must(Number.isFinite(+s) && +s >= 0, 'Enter a positive amount or zero')
+    if (f.type === 'date')
+      must(
+        /^\d{4}-\d\d-\d\d$/.test(s) &&
+          Number.isFinite(Date.parse(s)) &&
+          new Date(s).toISOString().slice(0, 10) === s,
+        'Invalid date',
+      )
+    if (f.type === 'select') must(f.options.includes(s), 'Invalid ' + f.label)
+    data[f.key] = f.type === 'email' ? norm(s) : s
+  }
+  return data
+}
+export async function identity(repo, email) {
+  const a = await repo.get('members', norm(email))
+  must(a && a.status === 'Active', 'Your account needs an active workspace invitation.')
+  let ceiling = agencyRights
+  if (a.org !== internal) {
+    const g = await repo.get('agencies', a.org)
+    must(g?.status === 'Active', 'Agency access is suspended.')
+    ceiling = g.allowedRights || agencyRights
+  }
+  const role =
+    (await repo.get('roles', a.roleId)) ||
+    (await repo.get('roles', 'builtin_' + a.org + '_' + a.roleId))
+  const builtin = baseRoles.find((x) => x[0] === a.roleId)
+  must(role ? role.org === a.org : builtin, 'Invalid role assignment')
+  const grants = role?.grants || builtin[2]
+  return {
+    ...a,
+    grants:
+      a.org === internal
+        ? grants
+        : grants.filter((p) => agencyRights.includes(p) && ceiling.includes(p)),
+  }
+}
+export async function command(db, a, c, now, id, approved = false) {
+  const date = now.slice(0, 10),
+    input = c.data || {},
+    org = a.org,
+    actor = a.name
+  must(typeof c.type === 'string' && types.includes(c.type), 'Unknown record')
+  const type = c.type
+  const make = (t, p, key = id()) => {
+    const row = { ...p, id: key, org: p.org || org, createdBy: a.email, created: now, updated: now }
+    db.put(t, row)
+    return row
+  }
+  const update = (t, r, p) => {
+    const row = { ...r, ...p, updated: now }
+    db.put(t, row)
+    return row
+  }
+  const audit = (event, ref) =>
+    make('audit', { name: event, reference: ref, actor, email: a.email })
+  const event = (action, data) => ({ action, at: now, actor, actorEmail: a.email, ...data })
+  const read = async (t, key) => {
+    must(typeof key === 'string' && key.length <= 320 && !key.includes('/'), 'Invalid reference')
+    const r = await db.get(t, key)
+    must(r && (scope(a, r) || (t === 'agencies' && r.id === a.org)), 'Record unavailable')
+    return r
+  }
+  const newCase = async (d, source, agency, lead) => {
+    const course = await db.get('courses', d.courseId)
+    must(course?.status === 'Active', 'Select an available programme')
+    let studentId = d.studentId
+    if (studentId) {
+      const previous = await db.find('cases', 'studentId', studentId)
+      must(
+        previous.some((r) => scope(a, r) && norm(r.email) === d.email),
+        'Student ID and email must match a previous application',
+      )
+    } else {
+      const previous = await db.find('cases', 'email', d.email)
+      studentId =
+        previous.find((r) => r.org === agency && norm(r.name) === norm(d.name))?.studentId ||
+        'ST-' + id().replaceAll('-', '').toUpperCase()
+    }
+    let ref
+    do {
+      ref = 'HB-' + id().replaceAll('-', '').slice(0, 12).toUpperCase()
+    } while (await db.get('cases', ref))
+    const matches = [
+      ...new Map(
+        [
+          ...(await db.find('cases', 'email', d.email)),
+          ...(await db.find('cases', 'phone', d.phone)),
+        ].map((r) => [r.id, r]),
+      ).values(),
+    ]
+    if (matches.some((r) => r.studentId !== studentId))
+      make('flags', {
+        name: 'Potential duplicate student',
+        org: internal,
+        reference: ref,
+        related: matches.map((r) => r.id),
+        status: 'Open',
+      })
+    return make(
+      'cases',
+      {
+        ...d,
+        studentId,
+        org: agency,
+        route: source,
+        leadId: lead?.id || '',
+        source: lead?.source || source,
+        owner: lead?.owner || '',
+        counsellor: lead?.owner || '',
+        course: course.name,
+        campus: course.campus,
+        level: course.level,
+        intake: course.intake,
+        required: requiredDocs(course, d.admissionsCircumstances),
+        casRequired: casRequired(course.level, d.admissionsCircumstances),
+        admissionsCircumstances: d.admissionsCircumstances || [],
+        stage: 'Draft',
+        next: 'Complete application',
+        docs: {},
+        closed: null,
+        stageSince: now,
+        history: [...(lead?.history || []), event('Application created', {})],
+      },
+      ref,
+    )
+  }
+  const calculateSlip = async (d, emp) => {
+    must(+d.periodDays > 0 && +d.paidDays <= +d.periodDays, 'Check payable days')
+    const bonus = (await db.find('bonuses', 'employee', emp.id)).filter(
+      (b) => b.month === d.month && b.status === 'Approved',
+    )
+    const pay = effectivePay(emp, d.month)
+    d.basic = pay.basic
+    d.hra = pay.hra
+    d.special = pay.special
+    const gross =
+      Math.round(((+pay.basic + +pay.hra + +pay.special) * d.paidDays) / d.periodDays) +
+      bonus.reduce((v, b) => v + +b.amount, 0)
+    d.gross = gross
+    d.net = gross - d.pf - d.tax - d.tds
+    must(d.net >= 0, 'Deductions exceed gross pay')
+    d.bonusIds = bonus.map((b) => b.id)
+  }
+  let result
+  if (c.op === 'create') {
+    if (hrTypes.includes(type)) {
+      must(a.org === internal)
+      if (!['attendance', 'appraisals', 'bonuses', 'warnings'].includes(type)) must(hrCan(a, type))
+    } else need(a, createRights[type])
+    must(forms[type], 'Unsupported record')
+    const d = validate(forms[type], input)
+    if (type === 'cases') {
+      result = await newCase(d, org === internal ? 'Direct' : 'Agency', org)
+    } else if (type === 'roles') {
+      const targetOrg = org === internal && input.org ? input.org : org
+      if (targetOrg !== internal)
+        must((await db.get('agencies', targetOrg))?.status === 'Active', 'Select an active agency')
+      must(
+        d.grants.every(
+          (p) =>
+            rights[p] &&
+            a.grants.includes(p) &&
+            (targetOrg === internal || agencyRights.includes(p)),
+        ),
+        'Role exceeds your permissions',
+      )
+      result = make(type, { ...d, org: targetOrg })
+    } else if (type === 'members') {
+      const targetOrg = org === internal && input.org ? input.org : org
+      if (targetOrg !== internal)
+        must((await db.get('agencies', targetOrg))?.status === 'Active', 'Approve the agency first')
+      const role =
+          (await db.get('roles', d.roleId)) ||
+          (await db.get('roles', 'builtin_' + targetOrg + '_' + d.roleId)),
+        base = baseRoles.find((x) => x[0] === d.roleId)
+      must(
+        role
+          ? role.org === targetOrg
+          : base && ['partner', 'agent'].includes(base[0]) === (targetOrg !== internal),
+        'Choose a role from this workspace',
+      )
+      must(
+        (role?.grants || base[2]).every((p) => has(a, p)),
+        'Role exceeds your permissions',
+      )
+      must(!(await db.get(type, d.email)), 'This email already has a workspace account')
+      result = make(type, { ...d, org: targetOrg, status: 'Active' }, d.email)
+      make('messages', {
+        org: targetOrg,
+        name: d.name,
+        destination: d.email,
+        channel: 'Email',
+        category: 'invitation',
+        reference: '',
+        ...renderMessage('invitation', d.name, ''),
+        status: 'Queued',
+        actor,
+        direction: 'Outgoing',
+      })
+    } else if (type === 'schedules') {
+      must(org === internal && has(a, 'export') && has(a, 'reports'))
+      result = make(type, { ...d, status: 'Active' })
+    } else if (type === 'controls') {
+      must(org === internal)
+      result = make(type, { ...d, name: actions[d.operation].label }, d.operation)
+    } else if (type === 'offerTemplates') {
+      must(org === internal)
+      result = make(type, d)
+    } else if (type === 'agencies') {
+      must(org === internal)
+      result = make(type, { ...d, status: 'In review' })
+    } else if (type === 'leads') {
+      const officer = await db.get('members', d.owner)
+      must(officer?.org === internal && officer.status === 'Active', 'Choose an active counsellor')
+      result = make(type, { ...d, status: 'New', history: [event('Enquiry captured', {})] })
+      make('tasks', {
+        name: 'Follow up: ' + d.name,
+        owner: d.owner,
+        due: d.due,
+        leadId: result.id,
+        status: 'To do',
+      })
+    } else if (type === 'courses') {
+      must(org === internal)
+      const existing = await db.find(type, 'name', d.name)
+      must(
+        !existing.some(
+          (x) =>
+            x.status === 'Active' &&
+            x.campus === d.campus &&
+            x.level === d.level &&
+            x.intake === d.intake,
+        ),
+        'This programme combination is already active',
+      )
+      result = make(type, { ...d, status: 'Active' })
+    } else if (type === 'tasks') {
+      const user = await read('members', d.owner)
+      must(user.org === org, 'Assign to a workspace colleague')
+      if (d.caseId) await read('cases', d.caseId)
+      result = make(type, { ...d, status: 'To do' })
+    } else if (hrTypes.includes(type)) {
+      const emp = type === 'employees' ? null : await read('employees', d.employee)
+      if (!hrCan(a, type) && type !== 'attendance') {
+        need(a, 'self')
+        must(emp.manager === a.email, 'Only the line manager can create this record')
+      }
+      if (type === 'attendance' && !hrCan(a, type)) {
+        need(a, 'self')
+        must(
+          emp.manager === a.email || (emp.email === a.email && d.date === date),
+          'Self check-in is available for today',
+        )
+      }
+      const key =
+        type === 'attendance'
+          ? emp.id + '_' + d.date
+          : type === 'payroll'
+            ? emp.id + '_' + d.month
+            : id()
+      if (type === 'payroll') {
+        must(!(await db.get(type, key)), 'Payroll already exists for this employee and month')
+        await calculateSlip(d, emp)
+      }
+      if (type === 'employees') {
+        must(!(await db.find(type, 'email', d.email)).length, 'Employee already exists')
+        d.payHistory = [
+          {
+            effective: d.date,
+            basic: d.basic,
+            hra: d.hra,
+            special: d.special,
+            reason: 'Starting salary',
+          },
+        ]
+      }
+      if (type === 'bonuses') {
+        must(
+          !(await db.get('payroll', emp.id + '_' + d.month)),
+          'Payroll already exists for this month',
+        )
+      }
+      if (type === 'lifecycle') {
+        must(
+          !(await db.find(type, 'employee', emp.id)).some(
+            (l) => l.kind === d.kind && l.status !== 'Completed',
+          ),
+          'Checklist is already open',
+        )
+        update('employees', emp, {
+          status: d.kind === 'Exit' ? 'Serving notice' : 'Onboarding',
+          ...(d.kind === 'Exit' ? { exitDate: d.date } : {}),
+        })
+      }
+      if (type === 'lifecycle')
+        d.checklist = d.items
+          .split('\n')
+          .filter(Boolean)
+          .map((label) => ({ label, done: false }))
+      result = make(
+        type,
+        {
+          ...d,
+          employeeEmail: emp?.email || d.email,
+          employeeName: emp?.name || d.name,
+          manager: emp?.manager || d.manager || '',
+          status:
+            d.status ||
+            {
+              employees: 'Active',
+              payroll: 'Draft',
+              bonuses: 'Proposed',
+              warnings: 'Active',
+              appraisals: 'Self review',
+              lifecycle: 'Open',
+            }[type] ||
+            'Recorded',
+        },
+        key,
+      )
+    }
+  } else if (type === 'roles' && c.op === 'preset') {
+    need(a, 'access')
+    const target = org === internal ? input.org : org,
+      base = baseRoles.find((r) => r[0] === input.preset)
+    must(
+      base &&
+        base[0] !== 'administrator' &&
+        ['partner', 'agent'].includes(base[0]) === (target !== internal),
+      'This system role cannot be changed here',
+    )
+    const d = validate(forms.roles, input)
+    must(
+      base[2].every((p) => has(a, p)) &&
+        d.grants.every((p) => has(a, p) && (target === internal || agencyRights.includes(p))),
+      'Role exceeds your permissions',
+    )
+    if (target !== internal) must(await db.get('agencies', target), 'Unknown agency')
+    result = make(type, { ...d, org: target, preset: base[0] }, 'builtin_' + target + '_' + base[0])
+  } else if (type === 'payroll' && c.op === 'payrun') {
+    must(hrCan(a, 'payroll'))
+    must(
+      Array.isArray(input.rows) && input.rows.length > 0 && input.rows.length <= 100,
+      'Choose between one and 100 employees',
+    )
+    for (const row of input.rows)
+      await command(
+        db,
+        a,
+        { type: 'payroll', op: 'create', data: { ...row, month: input.month } },
+        now,
+        id,
+      )
+    result = { id: 'Payroll ' + input.month }
+  } else if (type === 'policies' && c.op === 'configure') {
+    need(a, 'retention')
+    const years = Number(input.years)
+    must(
+      Number.isInteger(years) && years >= 2 && years <= 100 && input.reason,
+      'Confirm a retention period of at least two years and record approval',
+    )
+    result = make(
+      type,
+      { years, name: 'Closure-based retention', reason: String(input.reason), approvedBy: actor },
+      'retention',
+    )
+  } else if (type === 'tasks' && c.op === 'stalled') {
+    need(a, 'assign')
+    const cases = await db.find('cases', 'closed', null)
+    let n = 0
+    for (const row of cases.filter((r) => isStalled(r))) {
+      const k = 'stall_' + row.id + '_' + row.stageSince?.slice(0, 10)
+      if (!(await db.get('tasks', k))) {
+        make(
+          'tasks',
+          {
+            name: 'Review stalled application',
+            org: internal,
+            caseId: row.id,
+            owner: row.owner || '',
+            due: date,
+            status: 'To do',
+          },
+          k,
+        )
+        n++
+        if (n >= 100) break
+      }
+    }
+    result = { id: String(n) + ' follow-ups' }
+  } else if (c.op === 'compose') {
+    need(a, 'messages')
+    must(
+      type === 'messages' && Object.hasOwn(categories, input.category),
+      'Choose a message category',
+    )
+    const ref = input.caseId ? await read('cases', input.caseId) : null
+    const lead = input.leadId ? await read('leads', input.leadId) : null
+    const channels = input.channels || []
+    must(
+      channels.length && channels.every((x) => ['Email', 'WhatsApp'].includes(x)),
+      'Choose a channel',
+    )
+    const recipients = []
+    if (input.student && ref) recipients.push(ref)
+    if (lead) {
+      need(a, 'leads')
+      recipients.push(lead)
+    }
+    for (const key of new Set(input.agencies || [])) {
+      const g = await db.get('agencies', key)
+      must(
+        g?.status === 'Active' && (ref ? ref.org === g.id : a.org === internal || a.org === g.id),
+        'Invalid recipient agency',
+      )
+      if (!ref) must(g.announcements === 'Opted in', 'Agency has opted out of announcements')
+      recipients.push({ ...g, org: g.id, agencyRecipient: true })
+    }
+    must(recipients.length && recipients.length <= 100, 'Select up to 100 recipients')
+    for (const r of recipients)
+      for (const channel of channels) {
+        must((r.preference || '').includes(channel), 'Recipient has not enabled ' + channel)
+        const destination = channel === 'Email' ? r.email : r.whatsapp || r.phone
+        must(destination, 'Missing recipient contact')
+        result = make(type, {
+          org: r.org,
+          name: r.name,
+          shared: !!r.agencyRecipient || a.org !== internal,
+          actorOrg: a.org,
+          destination,
+          channel,
+          category: input.category,
+          reference: ref?.id || lead?.caseId || lead?.id || '',
+          ...renderMessage(
+            input.category,
+            r.name,
+            ref?.id || lead?.caseId || lead?.id || '',
+            String(input.detail || '').slice(0, 8000),
+          ),
+          status: 'Queued',
+          actor,
+          direction: 'Outgoing',
+          followUp: input.followUp || '',
+          resolution: input.category === 'concern' ? 'Open' : '',
+          ...(input.file
+            ? {
+                file: validate(
+                  [{ key: 'file', type: 'file', label: 'Attachment', required: true }],
+                  input,
+                ).file,
+              }
+            : {}),
+        })
+      }
+  } else if (c.op === 'incoming') {
+    need(a, 'messages')
+    must(org === internal && type === 'messages')
+    const d = validate(
+      [
+        { key: 'name', label: 'Sender', required: true },
+        { key: 'text', label: 'Message', required: true },
+        {
+          key: 'channel',
+          label: 'Channel',
+          type: 'select',
+          options: ['Email', 'WhatsApp'],
+          required: true,
+        },
+      ],
+      input,
+    )
+    const sender = String(input.destination || '').trim(),
+      matches = sender
+        ? [
+            ...(await db.find(
+              'cases',
+              d.channel === 'Email' ? 'email' : 'phone',
+              d.channel === 'Email' ? norm(sender) : sender,
+            )),
+            ...(d.channel === 'WhatsApp' ? await db.find('cases', 'whatsapp', sender) : []),
+          ]
+        : []
+    const matchesById = [...new Map(matches.map((r) => [r.id, r])).values()]
+    const linked = matchesById.length === 1 ? matchesById[0] : null
+    result = make(type, {
+      ...d,
+      org: linked?.org || internal,
+      destination: sender,
+      receivedBy: String(input.receivedBy || a.email),
+      actor,
+      status: linked ? 'Received' : 'Unmatched',
+      direction: 'Incoming',
+      reference: linked?.id || '',
+      ...(input.file
+        ? {
+            file: validate(
+              [{ key: 'file', type: 'file', label: 'Attachment', required: true }],
+              input,
+            ).file,
+          }
+        : {}),
+    })
+  } else if (type === 'cases' && c.op === 'draftLetter') {
+    need(a, 'offer')
+    const row = await read(type, c.id)
+    result = { id: row.id }
+  } else if (type === 'payroll' && c.op === 'bankExport') {
+    must(hrCan(a, 'payroll'))
+    result = { id: 'bank transfer export' }
+  } else if (c.op === 'export') {
+    need(a, 'export')
+    need(a, 'reports')
+    result = { id: 'report' }
+  } else {
+    const r = await read(type, c.id)
+    must(visible(a, type, r))
+    must(!r.disposed, 'This record has been anonymised')
+    if (c.version) must(c.version === r.updated, 'This record changed. Refresh and try again.')
+    if (['cases', 'leads'].includes(type) && ['hold', 'release', 'dispose'].includes(c.op)) {
+      need(a, 'retention')
+      must(r.closed && input.reason, 'A closed record and decision reason are required')
+      if (c.op === 'dispose') {
+        const p = await db.get('policies', 'retention')
+        must(
+          p && !r.hold && retentionDate(r.closed, p.years) <= date,
+          'Record is held or outside the approved disposal window',
+        )
+        must(!r.disposed, 'Already anonymised')
+        const related = type === 'cases' && r.leadId ? await db.get('leads', r.leadId) : null
+        if (type === 'leads' && r.caseId) must(false, 'Review the linked application as one case')
+        if (related) must(!related.hold, 'Linked lead is held')
+        const refs = [r.id, ...(related ? [related.id] : [])]
+        for (const reference of refs)
+          for (const t of ['messages', 'notes', 'tasks', 'flags', 'approvals'])
+            for (const item of await db.find(t, t === 'tasks' ? 'caseId' : 'reference', reference))
+              db.remove(t, item.id)
+        for (const task of await db.find('tasks', 'leadId', related?.id || r.id))
+          db.remove('tasks', task.id)
+        if (related) db.remove('leads', related.id)
+        make('disposals', {
+          name: 'Anonymisation approved',
+          reference: r.id,
+          reason: input.reason,
+          actor,
+        })
+        result = {
+          id: r.id,
+          org: r.org,
+          created: r.created,
+          updated: now,
+          name: 'Anonymised record',
+          closed: r.closed,
+          disposed: now,
+          history: [],
+          docs: {},
+          required: [],
+        }
+        for (const k of [
+          'stage',
+          'status',
+          'course',
+          'intake',
+          'campus',
+          'level',
+          'route',
+          'submitted',
+        ])
+          if (r[k]) result[k] = r[k]
+        db.put(type, result)
+      } else
+        result = update(type, r, {
+          hold: c.op === 'hold',
+          holdReason: String(input.reason),
+          holdOfficer: actor,
+        })
+    } else if (type === 'flags') {
+      need(a, 'assess')
+      must(r.status === 'Open')
+      const target = await read('cases', r.reference)
+      if (c.op === 'match') {
+        must(r.related.includes(input.related), 'Choose a suggested record')
+        const prior = await read('cases', input.related)
+        update('cases', target, { studentId: prior.studentId })
+      } else must(c.op === 'dismiss')
+      result = update(type, r, { status: 'Resolved', decision: c.op, actor })
+    } else if (type === 'approvals') {
+      need(a, 'approve')
+      must(
+        r.status === 'Pending' && r.requester !== a.email,
+        'A different officer must review this request',
+      )
+      must(['approve', 'decline'].includes(c.op) && input.notes, 'Enter the review decision')
+      if (c.op === 'approve')
+        await command(
+          db,
+          a,
+          { type: 'cases', op: r.operation, data: r.payload, id: r.reference, version: r.version },
+          now,
+          id,
+          true,
+        )
+      result = update(type, r, {
+        status: c.op === 'approve' ? 'Approved' : 'Declined',
+        notes: input.notes,
+        reviewer: actor,
+      })
+    } else if (type === 'cases' && c.op === 'editDraft') {
+      need(a, 'intake')
+      must(r.stage === 'Draft', 'Only drafts can be edited')
+      const d = validate(
+          forms.cases.filter((f) => f.key !== 'studentId'),
+          input,
+        ),
+        course = await read('courses', d.courseId).catch(() => db.get('courses', d.courseId))
+      must(course?.status === 'Active', 'Choose an available programme')
+      result = update(type, r, {
+        ...d,
+        course: course.name,
+        intake: course.intake,
+        campus: course.campus,
+        level: course.level,
+        required: requiredDocs(course, d.admissionsCircumstances),
+        casRequired: casRequired(course.level, d.admissionsCircumstances),
+        admissionsCircumstances: d.admissionsCircumstances || [],
+      })
+    } else if (type === 'cases') {
+      const act = actions[c.op]
+      must(act, 'Unknown workflow action')
+      need(a, act.right)
+      if (act.from) must(act.from.includes(r.stage), 'Action unavailable at this stage')
+      const d = validate(documentFields(act.fields, r), input),
+        p = {}
+      const control = await db.get('controls', c.op)
+      if (control?.evidence === 'Required' && !d.file)
+        d.file = validate(
+          [{ key: 'file', label: 'Supporting evidence', type: 'file', required: true }],
+          input,
+        ).file
+      if (control?.secondReview === 'Required' && !approved) {
+        const pending = await db.find('approvals', 'reference', r.id)
+        must(
+          !pending.some(
+            (x) => x.operation === c.op && x.version === r.updated && x.status === 'Pending',
+          ),
+          'This action is already awaiting review',
+        )
+        const request = make('approvals', {
+          org: internal,
+          name: act.label,
+          reference: r.id,
+          version: r.updated,
+          requester: a.email,
+          operation: c.op,
+          payload: d,
+          status: 'Pending',
+        })
+        audit('Independent approval requested', r.id)
+        return request.id
+      }
+      if (c.op === 'assign') Object.assign(p, { owner: d.owner, next: d.next, due: d.due })
+      if (d.owner) {
+        const owner = await db.get('members', d.owner)
+        must(
+          owner?.org === internal && owner.status === 'Active',
+          'Select an active Hallbridge officer',
+        )
+      }
+      if (c.op === 'submit') {
+        must(
+          (await db.get('courses', r.courseId))?.status === 'Active',
+          'The programme is no longer available. Edit the draft and choose a current programme.',
+        )
+        must(
+          r.required.every((k) =>
+            ['Uploaded', 'Accepted', 'Not applicable'].includes(r.docs[k]?.status),
+          ),
+          'Complete the required document checklist',
+        )
+        p.submitted = now
+        p.next = 'Assign for assessment'
+        if (r.leadId) {
+          const l = await read('leads', r.leadId)
+          update('leads', l, { status: 'Converted', submitted: now })
+        }
+      }
+      if (['upload', 'query', 'review'].includes(c.op)) {
+        const prev = r.docs[d.document] || { versions: [] }
+        if (c.op === 'review' && d.status === 'Accepted')
+          must(prev.versions.length, 'Upload evidence before accepting')
+        const status = { upload: 'Uploaded', query: 'Replacement requested', review: d.status }[
+          c.op
+        ]
+        p.docs = {
+          ...r.docs,
+          [d.document]: {
+            ...prev,
+            status,
+            reason: d.reason || '',
+            versions:
+              c.op === 'upload'
+                ? [...prev.versions, event('Upload', { file: d.file })]
+                : prev.versions,
+          },
+        }
+        if (
+          c.op === 'upload' &&
+          r.stage === 'Awaiting documents' &&
+          !Object.values(p.docs).some((x) => x.status === 'Replacement requested')
+        )
+          p.stage = 'Assessment'
+      }
+      if (c.op === 'ready')
+        must(
+          r.required.every((k) => ['Accepted', 'Not applicable'].includes(r.docs[k]?.status)),
+          'Review each required document first',
+        )
+      if (c.op === 'visaChecklist') {
+        p.visaCircumstances = d.visaCircumstances || []
+        p.visaRequired = visaRequired(p.visaCircumstances)
+      }
+      if (c.op === 'visa') {
+        must(Array.isArray(r.visaRequired), 'Review the visa document requirements first')
+        const missing = ['Passport', ...r.visaRequired].filter(
+          (k) => r.docs[k]?.status !== 'Accepted',
+        )
+        must(!missing.length, 'Review and accept visa evidence: ' + missing.join(', '))
+      }
+      if (c.op === 'payment') must(+d.amount > 0, 'Payment must be greater than zero')
+      if (c.op === 'cas')
+        must(
+          (r.casRequired || []).every((k) => r.docs[k]?.status === 'Accepted'),
+          'Review the final qualification evidence before recording CAS',
+        )
+      if (c.op === 'cas')
+        must(
+          r.history.filter((e) => e.action === 'Record payment').at(-1)?.verification ===
+            'Verified',
+          'Verify the payment receipt first',
+        )
+      if (c.op === 'conditions') p.conditions = d.conditions
+      if (['offer', 'revise'].includes(c.op)) p.conditions = d.conditions
+      if (c.op === 'note') {
+        result = make('notes', { name: d.notes, reference: r.id, actor, org: internal })
+      } else {
+        p.stage = act.to || p.stage || r.stage
+        if (c.op === 'pci')
+          p.stage = d.result === 'Pending' ? 'Formal PCI' : 'PCI ' + d.result.toLowerCase()
+        if (c.op === 'outcome') p.stage = 'Visa ' + d.result.toLowerCase()
+        if (c.op === 'enrol') p.stage = d.result === 'Expected' ? r.stage : d.result
+        p.history = [...r.history, event(act.label, { ...d, stage: p.stage })]
+        if (p.stage !== r.stage) p.stageSince = now
+        if (c.op === 'assign')
+          for (const task of await db.find('tasks', 'caseId', r.id))
+            if (task.org === internal && !task.owner && task.status !== 'Done')
+              update('tasks', task, { owner: d.owner })
+        if (
+          p.stage !== r.stage &&
+          ['Rejected', 'Visa refused', 'Visa withdrawn', 'Enrolled', 'Did not enrol'].includes(
+            p.stage,
+          )
+        )
+          p.closed = now
+        if (p.stage !== r.stage && autoTasks[c.op]) {
+          const [name, days] = autoTasks[c.op]
+          p.next = name
+          p.due = planned(now, days)
+        }
+        result = update(type, r, p)
+        if (c.op === 'query' && r.org !== internal)
+          make(
+            'tasks',
+            {
+              org: r.org,
+              name: 'Replace ' + d.document,
+              caseId: r.id,
+              owner: '',
+              due: planned(now, 5),
+              status: 'To do',
+            },
+            r.id + '_request_' + d.document,
+          )
+        if (c.op === 'upload' && r.org !== internal) {
+          const task = await db.get('tasks', r.id + '_request_' + d.document)
+          if (task) update('tasks', task, { status: 'Done' })
+        }
+        const notification = {
+          query: 'documents',
+          offer: 'offer',
+          revise: 'offer',
+          mock: 'mock',
+          pci: 'pci',
+          payment: 'payment',
+          cas: 'cas',
+          outcome: 'visa',
+          travel: 'travel',
+          enrol: 'travel',
+          reject: 'decision',
+        }[c.op]
+        if (notification) {
+          const detail = [d.document, d.reason, d.appointment, d.timezone, d.conditions, d.result]
+            .filter(Boolean)
+            .join(' · ')
+          for (const recipient of [
+            r,
+            ...(r.org !== internal ? [await db.get('agencies', r.org)] : []),
+          ].filter(Boolean)) {
+            const agencyRecipient = recipient.id !== r.id
+            if (agencyRecipient && recipient.status !== 'Active') continue
+            for (const channel of ['Email', 'WhatsApp'].filter((ch) =>
+              recipient.preference?.includes(ch),
+            ))
+              make('messages', {
+                org: r.org,
+                actor,
+                name: recipient.name,
+                category: notification,
+                reference: r.id,
+                channel,
+                destination:
+                  channel === 'Email' ? recipient.email : recipient.whatsapp || recipient.phone,
+                agencyRecipient,
+                shared: false,
+                direction: 'Outgoing',
+                status: 'Draft',
+                ...renderMessage(notification, recipient.name, r.id, detail),
+              })
+          }
+        }
+        if (autoTasks[c.op] && !p.closed) {
+          const [name, days] = autoTasks[c.op],
+            key = r.id + '_' + c.op
+          const existing = await db.get('tasks', key)
+          if (!existing || existing.status === 'Done')
+            make(
+              'tasks',
+              {
+                name,
+                org: internal,
+                owner: r.owner || '',
+                caseId: r.id,
+                due: planned(now, days),
+                status: 'To do',
+              },
+              key,
+            )
+        }
+
+        if (c.op === 'submit') {
+          const recipients = [{ ...r, shared: false }]
+          if (r.org !== internal) {
+            const agency = await db.get('agencies', r.org)
+            if (agency) recipients.push({ ...agency, shared: true })
+          }
+          for (const recipient of recipients) {
+            const channel = recipient.preference?.includes('Email') ? 'Email' : 'WhatsApp'
+            make('messages', {
+              org: r.org,
+              name: recipient.name,
+              destination:
+                channel === 'Email' ? recipient.email : recipient.whatsapp || recipient.phone || '',
+              channel,
+              category: 'acknowledgement',
+              reference: r.id,
+              ...renderMessage('acknowledgement', recipient.name, r.id),
+              status: recipient.preference?.includes(channel) ? 'Queued' : 'Suppressed',
+              actor,
+              shared: recipient.shared,
+              direction: 'Outgoing',
+            })
+          }
+        }
+      }
+    } else if (type === 'leads') {
+      need(a, 'leads')
+      must(!r.caseId && r.status !== 'Closed', 'Enquiry is closed or linked')
+      if (c.op === 'convert') {
+        result = await newCase(
+          {
+            ...Object.fromEntries(
+              forms.cases.filter((f) => f.key in r).map((f) => [f.key, r[f.key]]),
+            ),
+            courseId: input.courseId,
+          },
+          'Direct',
+          internal,
+          r,
+        )
+        update(type, r, { caseId: result.id, status: 'Application drafted' })
+        for (const m of await db.find('messages', 'reference', r.id))
+          update('messages', m, { reference: result.id, leadId: r.id })
+      } else {
+        must(
+          ['Contacted', 'Counselling in progress', 'Ready to apply', 'Closed'].includes(
+            input.status,
+          ),
+          'Invalid lead stage',
+        )
+        must(input.status !== 'Closed' || input.reason, 'Enter a closure reason')
+        result = update(type, r, {
+          status: input.status,
+          next: input.next || r.next,
+          due: input.due || r.due,
+          reason: input.reason || '',
+          ...(input.status === 'Closed' ? { closed: now } : {}),
+          history: [...r.history, event(input.status, { notes: input.reason || input.next || '' })],
+        })
+      }
+    } else if (type === 'messages') {
+      need(a, 'messages')
+      if (c.op === 'queueDraft') {
+        must(org === internal && r.status === 'Draft')
+        const app = await read('cases', r.reference),
+          recipient = r.agencyRecipient ? await db.get('agencies', app.org) : app
+        must(
+          recipient &&
+            (!r.agencyRecipient || recipient.status === 'Active') &&
+            recipient.preference?.includes(r.channel),
+          'Recipient has opted out or is blocked',
+        )
+        const destination =
+          r.channel === 'Email' ? recipient.email : recipient.whatsapp || recipient.phone
+        must(
+          destination === r.destination,
+          'Contact changed. Compose a new message with the current destination',
+        )
+        result = update(type, r, {
+          status: 'Queued',
+          shared: !!r.agencyRecipient,
+          queuedBy: a.email,
+        })
+      } else if (c.op === 'read') {
+        must(org !== internal && r.shared)
+        result = update(type, r, { readBy: [...new Set([...(r.readBy || []), a.email])] })
+      } else if (c.op === 'reply') {
+        must(org !== internal && r.shared && input.text, 'Enter a reply')
+        result = make(type, {
+          org,
+          actor,
+          actorOrg: org,
+          name: a.name,
+          subject: 'Re: ' + (r.subject || 'Agency communication'),
+          text: String(input.text).slice(0, 8000),
+          category: r.category || 'agency',
+          channel: 'Portal',
+          direction: 'Incoming',
+          status: 'Received',
+          reference: r.reference || '',
+          parent: r.id,
+          shared: true,
+          destination: 'Hallbridge',
+        })
+      } else if (c.op === 'resolve') {
+        must(org === internal && r.category === 'concern' && input.notes)
+        result = update(type, r, {
+          resolution: 'Resolved',
+          resolutionNotes: input.notes,
+          resolvedBy: actor,
+        })
+      } else if (c.op === 'link') {
+        must(org === internal && r.status === 'Unmatched')
+        const ref = await read('cases', input.caseId)
+        result = update(type, r, { reference: ref.id, org: ref.org, status: 'Received' })
+      } else {
+        must(c.op === 'retry' && r.status === 'Failed')
+        const destination = input.destination || r.destination
+        validate(
+          [
+            {
+              key: 'destination',
+              label: 'Destination',
+              type: r.channel === 'Email' ? 'email' : 'tel',
+              required: true,
+            },
+          ],
+          { destination },
+        )
+        result = update(type, r, {
+          status: 'Queued',
+          destination,
+          attempts: [...(r.attempts || []), event('Retry requested', { destination })],
+        })
+      }
+    } else if (type === 'roles') {
+      need(a, 'access')
+      must((r.org === org || org === internal) && !r.preset && r.grants.every((p) => has(a, p)))
+      const d = validate(forms.roles, input)
+      must(d.grants.every((p) => has(a, p) && (r.org === internal || agencyRights.includes(p))))
+      result = update(type, r, d)
+    } else if (type === 'members') {
+      need(a, 'access')
+      must(a.email !== r.email, 'Use another administrator to change your access')
+      const prior =
+          (await db.get('roles', r.roleId)) ||
+          (await db.get('roles', 'builtin_' + r.org + '_' + r.roleId)),
+        priorGrants = prior?.grants || baseRoles.find((x) => x[0] === r.roleId)?.[2] || []
+      must(
+        priorGrants.every((p) => a.grants.includes(p)),
+        'Account has permissions outside your authority',
+      )
+      if (c.op === 'resetCredential') {
+        result = r
+      } else if (c.op === 'changeRole') {
+        const role =
+            (await db.get('roles', input.roleId)) ||
+            (await db.get('roles', 'builtin_' + r.org + '_' + input.roleId)),
+          base = baseRoles.find((x) => x[0] === input.roleId)
+        must(
+          role
+            ? role.org === r.org
+            : base && ['agent', 'partner'].includes(base[0]) === (r.org !== internal),
+        )
+        must((role?.grants || base[2]).every((p) => has(a, p)))
+        result = update(type, r, { roleId: input.roleId })
+      } else {
+        must(['Active', 'Disabled'].includes(input.status))
+        result = update(type, r, { status: input.status })
+      }
+    } else if (type === 'agencies') {
+      if (c.op === 'editProfile') {
+        need(a, 'agencies')
+        must(org === internal)
+        const d = validate(forms.agencies, input)
+        result = update(type, r, {
+          ...d,
+          history: [...(r.history || []), event('Profile updated', d.file ? { file: d.file } : {})],
+        })
+      } else if (c.op === 'permissions') {
+        need(a, 'agencies')
+        must(
+          org === internal &&
+            Array.isArray(input.grants) &&
+            input.grants.every((p) => agencyRights.includes(p)),
+        )
+        result = update(type, r, { allowedRights: input.grants })
+      } else {
+        need(a, 'agencies')
+        must(
+          org === internal &&
+            ['Active', 'Blocked', 'Declined'].includes(input.status) &&
+            input.reason,
+          'Enter the decision and reason',
+        )
+        result = update(type, r, {
+          status: input.status,
+          reason: input.reason,
+          authorisedBy: actor,
+          effective: now,
+        })
+      }
+    } else if (type === 'tasks' && c.op === 'schedule') {
+      need(a, 'tasks')
+      const owner = await read('members', input.owner)
+      must(owner.org === r.org && owner.status === 'Active')
+      must(
+        org !== internal || has(a, 'assign') || owner.email === a.email,
+        'Assignment permission required',
+      )
+      must(/^\d{4}-\d{2}-\d{2}$/.test(input.due), 'Choose a due date')
+      result = update(type, r, {
+        owner: owner.email,
+        due: input.due,
+        notes: input.notes || r.notes || '',
+      })
+    } else if (type === 'tasks') {
+      need(a, 'tasks')
+      must(['To do', 'In progress', 'Done'].includes(input.status))
+      result = update(type, r, { status: input.status })
+    } else if (type === 'schedules') {
+      need(a, 'scheduleReports')
+      must(org === internal && ['Active', 'Paused'].includes(input.status))
+      result = update(type, r, { status: input.status })
+    } else if (type === 'offerTemplates') {
+      need(a, 'catalogue')
+      result = update(type, r, validate(forms.offerTemplates, input))
+    } else if (type === 'courses') {
+      need(a, 'catalogue')
+      must(['Active', 'Archived'].includes(input.status))
+      result = update(type, r, { status: input.status })
+    } else if (hrTypes.includes(type)) {
+      const self = r.employeeEmail === a.email,
+        manager = r.manager === a.email,
+        hr = hrCan(a, type),
+        s = input.status
+      if (type === 'payroll' && c.op === 'recalculate') {
+        must(hr && r.status === 'Draft')
+        const d = validate(forms.payroll, { ...input, employee: r.employee, month: r.month })
+        await calculateSlip(d, await read('employees', r.employee))
+        result = update(type, r, d)
+      } else if (type === 'employees' && c.op === 'salary') {
+        must(hr)
+        const d = validate(salaryFields, input)
+        result = update(type, r, { payHistory: [...(r.payHistory || []), d] })
+      } else if (type === 'lifecycle' && c.op === 'settle') {
+        must(
+          hr && r.kind === 'Exit' && r.checklist.every((x) => x.done) && r.status !== 'Completed',
+          'Complete all exit items first',
+        )
+        const d = validate(settlementFields, input)
+        const emp = await read('employees', r.employee)
+        const bonus = (await db.find('bonuses', 'employee', emp.id)).filter(
+          (x) => x.status === 'Approved',
+        )
+        let bonusPay = 0
+        for (const b of bonus) {
+          const slip = await db.get('payroll', emp.id + '_' + b.month)
+          if (!slip) {
+            bonusPay += Number(b.amount)
+            update('bonuses', b, { status: 'Paid in settlement' })
+          }
+        }
+        result = update(type, r, {
+          ...d,
+          bonusPay,
+          net: +d.salaryDue + +d.leave + bonusPay - d.recovery,
+          status: 'Completed',
+        })
+        update('employees', emp, { status: 'Exited' })
+        const member = await db.get('members', emp.email)
+        if (member) update('members', member, { status: 'Disabled' })
+      } else if (type === 'lifecycle' && c.op === 'check') {
+        must((hr || self || manager) && r.status !== 'Completed')
+        const list = r.checklist.map((x, i) =>
+          i === Number(input.index) ? { ...x, done: !x.done } : x,
+        )
+        result = update(type, r, {
+          checklist: list,
+          status: list.every((x) => x.done)
+            ? r.kind === 'Exit'
+              ? 'Settlement due'
+              : 'Completed'
+            : 'Open',
+        })
+        if (result.status === 'Completed' && r.kind === 'Onboarding') {
+          const emp = await read('employees', r.employee)
+          update('employees', emp, { status: 'Active' })
+        }
+        if (result.status === 'Completed' && r.kind === 'Exit') {
+          const emp = await read('employees', r.employee)
+          update('employees', emp, { status: 'Exited' })
+          const m = await db.get('members', emp.email)
+          if (m) update('members', m, { status: 'Disabled' })
+        }
+      } else {
+        const ok =
+          type === 'payroll'
+            ? hr &&
+              ((r.status === 'Draft' && s === 'Approved') ||
+                (r.status === 'Approved' && s === 'Paid'))
+            : type === 'bonuses'
+              ? hr && r.status === 'Proposed' && ['Approved', 'Declined'].includes(s)
+              : type === 'warnings'
+                ? (self && r.status === 'Active' && s === 'Acknowledged') ||
+                  (hr && s === 'Withdrawn')
+                : type === 'appraisals'
+                  ? ((hr || self) && r.status === 'Self review' && s === 'Manager review') ||
+                    ((hr || manager) && r.status === 'Manager review' && s === 'HR review') ||
+                    (hr && r.status === 'HR review' && s === 'Completed')
+                  : false
+        must(ok, 'Action unavailable')
+        if (type === 'bonuses' && s === 'Approved')
+          must(
+            !(await db.get('payroll', r.employee + '_' + r.month)),
+            'Payroll is already calculated',
+          )
+        let review = { notes: String(input.notes || '') }
+        if (type === 'appraisals') {
+          review = validate(s === 'Completed' ? finalReviewFields : reviewFields, input)
+          must(
+            ['delivery', 'quality', 'collaboration'].every(
+              (k) => Number.isInteger(+review[k]) && +review[k] >= 1 && +review[k] <= 5,
+            ),
+            'Ratings must be between one and five',
+          )
+          review.score =
+            Math.round(
+              (+review.delivery * 0.5 + +review.quality * 0.3 + +review.collaboration * 0.2) * 100,
+            ) / 100
+          if (s === 'Completed' && +review.increment > 0) {
+            const emp = await read('employees', r.employee),
+              pay = effectivePay(emp, review.effective.slice(0, 7)),
+              factor = 1 + review.increment / 100
+            update('employees', emp, {
+              payHistory: [
+                ...(emp.payHistory || []),
+                {
+                  effective: review.effective,
+                  reason: 'Appraisal ' + r.cycle,
+                  basic: Math.round(pay.basic * factor),
+                  hra: Math.round(pay.hra * factor),
+                  special: Math.round(pay.special * factor),
+                },
+              ],
+            })
+          }
+        }
+        result = update(type, r, { status: s, history: [...(r.history || []), event(s, review)] })
+        if (type === 'payroll' && s === 'Paid')
+          for (const k of r.bonusIds) {
+            const b = await read('bonuses', k)
+            update('bonuses', b, { status: 'Paid' })
+          }
+      }
+    } else fail('Unsupported action')
+  }
+  must(result, 'Action unavailable')
+  audit(
+    type + ' · ' + (actions[c.op]?.label || c.op) + (input.status ? ' · ' + input.status : ''),
+    result.id,
+  )
+  return result.id
+}

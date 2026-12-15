@@ -1,0 +1,1230 @@
+import {
+  guidance,
+  admissionsDocuments,
+  visaDocuments,
+  documentFields,
+  sources,
+} from '../functions/lib/documents'
+import PayrollRun from './PayrollRun'
+import { saveLetter } from './letters'
+import { reviewFields, finalReviewFields, hrCan } from '../functions/lib/people.js'
+import { sendPasswordResetEmail } from 'firebase/auth'
+import { auth, demoMode, upload, run } from './service'
+import {
+  salaryFields,
+  settlementFields,
+  holdFields,
+  retentionDate,
+  isStalled,
+} from '../functions/lib/operations.js'
+import React, { useState } from 'react'
+import { Plus, Search, FileText, Download, Send, ChevronRight } from 'lucide-react'
+import {
+  actions,
+  agencyRights,
+  baseRoles,
+  field,
+  categories,
+  renderMessage,
+  internal,
+  rights,
+} from '../functions/lib/catalog'
+import { forms, hrTypes, titles } from '../functions/lib/forms'
+import { useCRM, Badge, Empty, Modal, date, human } from './ui'
+import { CaseTable, milestone } from './Dashboard'
+import { download } from './service'
+import { csv } from './Reports'
+const f = field,
+  sel = (k, n, opts) => f(k, n, 'select', opts)
+export const singular = {
+  schedules: 'report schedule',
+  controls: 'stage control',
+  offerTemplates: 'offer template',
+  cases: 'application',
+  leads: 'enquiry',
+  tasks: 'task',
+  agencies: 'agency',
+  members: 'member',
+  roles: 'role',
+  courses: 'programme',
+  employees: 'employee',
+  attendance: 'attendance record',
+  payroll: 'payslip',
+  appraisals: 'appraisal',
+  bonuses: 'bonus',
+  warnings: 'warning',
+  lifecycle: 'checklist',
+  employeeDocs: 'employee document',
+}
+export const modulePages = {
+  access: ['members', 'roles'],
+  hr: hrTypes,
+  config: ['courses', 'audit', 'retention'],
+}
+const columns = {
+  schedules: ['name', 'report', 'email', 'cadence', 'nextRun', 'status'],
+  controls: ['name', 'secondReview', 'evidence'],
+  approvals: ['name', 'reference', 'requester', 'status'],
+  offerTemplates: ['name', 'signatory', 'position'],
+  flags: ['name', 'reference', 'status'],
+  leads: ['name', 'interest', 'status', 'next', 'due'],
+  tasks: ['name', 'owner', 'caseId', 'due', 'status'],
+  agencies: ['name', 'city', 'contact', 'status'],
+  members: ['name', 'email', 'roleId', 'status'],
+  roles: ['name', 'org', 'grants'],
+  courses: ['name', 'campus', 'level', 'intake', 'status'],
+  messages: ['subject', 'name', 'channel', 'status', 'created'],
+  audit: ['name', 'actor', 'reference', 'created'],
+  employees: ['name', 'position', 'department', 'status'],
+  attendance: ['employeeName', 'date', 'status'],
+  payroll: ['employeeName', 'month', 'gross', 'net', 'status'],
+  appraisals: ['employeeName', 'cycle', 'status'],
+  bonuses: ['employeeName', 'month', 'amount', 'status'],
+  warnings: ['employeeName', 'level', 'reason', 'status'],
+  lifecycle: ['employeeName', 'kind', 'date', 'status'],
+  employeeDocs: ['name', 'employeeName', 'visibility', 'created'],
+}
+const descriptions = {
+  cases: 'Track each application from submission through enrolment.',
+  leads: 'Counselling, follow-ups and conversion for direct students.',
+  tasks: 'Assignments and upcoming deadlines across your workspace.',
+  agencies: 'Manage partner onboarding, access and relationships.',
+  messages: 'Prepare email and WhatsApp communications and review the outbox.',
+  courses: 'Available programmes, intakes and required evidence.',
+  audit: 'A chronological record of actions across the workspace.',
+  members: 'Manage accounts, invitations and workspace roles.',
+  roles: 'Define what each team member can see and do.',
+}
+export function RecordList({ type, initial = '' }) {
+  const { data, actor, allowed, create, open, form, command, compose, notify } = useCRM(),
+    [query, Q] = useState(''),
+    [filter, F] = useState(initial),
+    [tab, T] = useState('Messages'),
+    [facets, FAC] = useState({}),
+    [template, K] = useState('acknowledgement'),
+    [payRun, PR] = useState(false)
+  const raw = data[type] || [],
+    rows = raw
+      .filter((r) => {
+        const search = [
+          r.id,
+          r.name,
+          r.employeeName,
+          r.email,
+          r.course,
+          r.subject,
+          r.reference,
+          r.owner,
+          r.city,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(query.toLowerCase())
+        return (
+          search &&
+          Object.entries(facets).every(([k, v]) => !v || r[k] === v) &&
+          (!filter ||
+            (filter === 'Stalled' && isStalled(r)) ||
+            (filter === 'Offered' && milestone(r, 'Conditional offer')) ||
+            (filter === 'Unassigned' && !r.owner) ||
+            (filter === 'Overdue' &&
+              r.status !== 'Done' &&
+              r.due &&
+              r.due < new Date().toISOString().slice(0, 10)) ||
+            r.stage === filter ||
+            r.status === filter)
+        )
+      })
+      .sort((a, b) => (b.updated || b.created).localeCompare(a.updated || a.created))
+  const canCreate =
+    allowed(
+      {
+        schedules: 'scheduleReports',
+        cases: 'intake',
+        leads: 'leads',
+        tasks: 'tasks',
+        agencies: 'agencies',
+        members: 'access',
+        roles: 'access',
+        courses: 'catalogue',
+        controls: 'catalogue',
+        offerTemplates: 'catalogue',
+      }[type] || 'hr',
+    ) ||
+    (hrTypes.includes(type) && hrCan(actor, type)) ||
+    (type === 'attendance' && allowed('self')) ||
+    (['appraisals', 'bonuses', 'warnings'].includes(type) &&
+      data.employees.some((e) => e.manager === actor.email))
+  const opts = [...new Set(raw.map((r) => r.stage || r.status).filter(Boolean))]
+  if (type === 'cases') opts.push('Unassigned', 'Offered', 'Stalled')
+  if (type === 'tasks') opts.push('Overdue')
+  async function bankExport() {
+    try {
+      await run({ type: 'payroll', op: 'bankExport' })
+      const eligible = rows.filter((r) => ['Approved', 'Paid'].includes(r.status))
+      csv('payroll-bank-transfer', [
+        ['Employee', 'Month', 'Account', 'IFSC', 'Net INR'],
+        ...eligible.map((r) => {
+          const emp = data.employees.find((e) => e.id === r.employee)
+          return [r.employeeName, r.month, emp?.bank, emp?.ifsc, r.net]
+        }),
+      ])
+      notify('Bank transfer file exported')
+    } catch (e) {
+      notify(e.message)
+    }
+  }
+  const display = (k, v) =>
+    k === 'grants' ? (
+      v?.length + ' permissions'
+    ) : k === 'status' ? (
+      <Badge value={v} />
+    ) : k === 'org' ? (
+      v === internal ? (
+        'Hallbridge'
+      ) : (
+        data.agencies.find((g) => g.id === v)?.name || v
+      )
+    ) : k === 'owner' ? (
+      data.members.find((m) => m.id === v)?.name || v
+    ) : k === 'roleId' ? (
+      baseRoles.find((x) => x[0] === v)?.[1] || data.roles.find((r) => r.id === v)?.name || v
+    ) : ['created', 'updated', 'due', 'date'].includes(k) ? (
+      date(v)
+    ) : (
+      v
+    )
+  return (
+    <>
+      <div className="pagehead">
+        <div>
+          <div className="eyebrow">
+            {hrTypes.includes(type)
+              ? 'People operations'
+              : type === 'members' || type === 'roles'
+                ? 'Administration'
+                : 'Workspace'}
+          </div>
+          <h1>
+            {titles[type]}
+            <span>.</span>
+          </h1>
+          <p>
+            {descriptions[type] || 'Manage ' + titles[type].toLowerCase() + ' in your workspace.'}
+          </p>
+        </div>
+        {canCreate && forms[type] && (
+          <button className="primary" onClick={() => create(type)}>
+            <Plus size={17} />
+            {type === 'members' ? 'Invite member' : 'New ' + singular[type]}
+          </button>
+        )}
+        {type === 'payroll' && hrCan(actor, type) && (
+          <button className="secondary" onClick={() => PR(true)}>
+            Prepare payroll run
+          </button>
+        )}
+        {type === 'payroll' && hrCan(actor, type) && (
+          <button className="secondary" onClick={bankExport}>
+            <Download size={15} />
+            Bank transfer CSV
+          </button>
+        )}
+        {type === 'messages' && (
+          <button className="primary" onClick={() => compose()}>
+            <Send size={16} />
+            Compose message
+          </button>
+        )}
+      </div>
+      {payRun && <PayrollRun close={() => PR(false)} />}
+      {type === 'messages' && (
+        <div className="tabs">
+          {['Messages', 'Templates'].map((t) => (
+            <button className={t === tab ? 'on' : ''} key={t} onClick={() => T(t)}>
+              {t}
+            </button>
+          ))}
+          {actor.org === internal && (
+            <button
+              onClick={() =>
+                form({
+                  title: 'Log incoming message',
+                  fields: [
+                    f('name', 'Sender'),
+                    f('destination', 'Sender email or WhatsApp number'),
+                    f('receivedBy', 'Receiving inbox or WhatsApp number'),
+                    f('file', 'Attachment', 'file', null, false),
+                    sel('channel', 'Channel', ['Email', 'WhatsApp']),
+                    f('text', 'Message', 'textarea'),
+                  ],
+                  save: (d) => command(type, 'incoming', d),
+                })
+              }
+            >
+              Log incoming message
+            </button>
+          )}
+        </div>
+      )}
+      {type === 'messages' && tab === 'Templates' ? (
+        <section className="card">
+          <div className="cardhead">
+            <h2>Communication templates</h2>
+            <select value={template} onChange={(e) => K(e.target.value)}>
+              {Object.entries(categories).map(([k, [s]]) => (
+                <option key={k} value={k}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+          <iframe
+            className="preview"
+            title="HTML email template"
+            sandbox=""
+            srcDoc={renderMessage(template, 'Student', 'HB-XXXXX').html}
+          />
+          <div className="pad">
+            <h3>WhatsApp message</h3>
+            <p className="pre">{renderMessage(template, 'Student', 'HB-XXXXX').text}</p>
+          </div>
+        </section>
+      ) : (
+        <section className="card">
+          <div className="toolbar">
+            <label className="search">
+              <Search size={16} />
+              <input
+                aria-label="Search records"
+                placeholder={'Search ' + titles[type].toLowerCase() + '…'}
+                value={query}
+                onChange={(e) => Q(e.target.value)}
+              />
+            </label>
+            {opts.length > 0 && (
+              <select
+                aria-label="Filter records"
+                value={filter}
+                onChange={(e) => F(e.target.value)}
+              >
+                <option value="">All {type === 'cases' ? 'stages' : 'statuses'}</option>
+                {opts.map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            )}
+            <small>{rows.length} records</small>
+          </div>
+          {['cases', 'tasks', 'payroll', 'attendance'].includes(type) && (
+            <div className="facetbar">
+              {(type === 'cases'
+                ? ['intake', 'campus', 'route', 'owner']
+                : type === 'tasks'
+                  ? ['owner', 'due']
+                  : type === 'attendance'
+                    ? ['employeeName', 'date']
+                    : ['month', 'employeeName']
+              ).map((k) => (
+                <label key={k}>
+                  {human(k)}
+                  <select
+                    aria-label={'Filter by ' + k}
+                    value={facets[k] || ''}
+                    onChange={(e) => FAC({ ...facets, [k]: e.target.value })}
+                  >
+                    <option value="">All</option>
+                    {[...new Set(raw.map((r) => r[k]).filter(Boolean))].sort().map((v) => (
+                      <option key={v} value={v}>
+                        {k === 'owner' ? data.members.find((m) => m.id === v)?.name || v : v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
+          {type === 'cases' ? (
+            <CaseTable rows={rows} />
+          ) : (
+            <div className="tablewrap">
+              <table>
+                <thead>
+                  <tr>
+                    {columns[type].map((k) => (
+                      <th key={k}>{human(k)}</th>
+                    ))}
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.id} onClick={() => open(type, r.id)}>
+                      {columns[type].map((k, i) => (
+                        <td key={k}>
+                          {i === 0 ? (
+                            <button
+                              className="rowbtn"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                open(type, r.id)
+                              }}
+                            >
+                              {display(k, r[k] || r.text || 'Record')}
+                            </button>
+                          ) : (
+                            display(k, r[k]) || '—'
+                          )}
+                        </td>
+                      ))}
+                      <td>
+                        <ChevronRight size={15} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {rows.length === 0 && <Empty />}
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  )
+}
+function Values({ r, omit = [] }) {
+  return (
+    <dl className="details">
+      {Object.entries(r)
+        .filter(
+          ([k, v]) =>
+            !omit.includes(k) &&
+            !['org', 'id', 'updated', 'created', 'html', 'history'].includes(k) &&
+            typeof v !== 'object' &&
+            v !== '',
+        )
+        .map(([k, v]) => (
+          <div key={k}>
+            <dt>{human(k)}</dt>
+            <dd>{String(v)}</dd>
+          </div>
+        ))}
+    </dl>
+  )
+}
+export function Record({ type, id, close }) {
+  const { data, actor, allowed, form, command, compose, notify, open, refresh } = useCRM(),
+    [tab, T] = useState('Overview')
+  const r = data[type]?.find((x) => x.id === id)
+  if (!r) return null
+  const act = (op, fields = [], label = human(op), initial = {}, submit) =>
+    form({
+      title: label,
+      kicker: r.name || id,
+      fields,
+      initial,
+      submit,
+      save: (d) => command(type, op, d, r),
+    })
+  const status = (s, fields = []) => act('status', fields, s, { status: s }, s)
+  const btn = (label, fn) => (
+    <button className="secondary" key={label} onClick={fn}>
+      {label}
+    </button>
+  )
+  const choices = []
+  function add(label, fn) {
+    choices.push(btn(label, fn))
+  }
+  function dl(file) {
+    download(type, id, file).catch((e) => notify(e.message))
+  }
+  if (type === 'cases' && allowed('offer') && data.offerTemplates.length)
+    add('Prepare offer draft', () =>
+      form({
+        title: 'Prepare offer draft',
+        fields: [
+          sel(
+            'template',
+            'Letter template',
+            data.offerTemplates.map((t) => [t.id, t.name]),
+          ),
+          f('conditions', 'Conditions', 'textarea'),
+        ],
+        submit: 'Download draft',
+        save: async (d) => {
+          await command(type, 'draftLetter', {}, r)
+          saveLetter(
+            data.offerTemplates.find((t) => t.id === d.template),
+            r,
+            d.conditions,
+          )
+        },
+      }),
+    )
+  if (type === 'cases' && r.stage === 'Draft' && allowed('intake'))
+    add('Edit draft', () =>
+      act(
+        'editDraft',
+        forms.cases.filter((f) => f.key !== 'studentId'),
+        'Edit draft',
+        r,
+      ),
+    )
+  if (['leads', 'cases'].includes(type) && r.closed && !r.disposed && allowed('retention')) {
+    add(r.hold ? 'Release hold' : 'Place on hold', () =>
+      act(r.hold ? 'release' : 'hold', holdFields, r.hold ? 'Release hold' : 'Place on hold'),
+    )
+    const policy = data.policies[0]
+    if (
+      policy &&
+      !r.hold &&
+      retentionDate(r.closed, policy.years) <= new Date().toISOString().slice(0, 10)
+    )
+      add('Anonymise permanently', () =>
+        act(
+          'dispose',
+          holdFields,
+          'Permanently anonymise record and remove evidence',
+          {},
+          'Confirm permanent disposal',
+        ),
+      )
+  }
+  if (type === 'flags' && r.status === 'Open') {
+    add('Link student identity', () =>
+      act('match', [sel('related', 'Previous application', r.related)], 'Confirm student identity'),
+    )
+    add('Dismiss match', () => act('dismiss', [], 'Dismiss match'))
+  }
+  if (type === 'cases' && !r.disposed)
+    for (const [op, a] of Object.entries(actions)) {
+      if (allowed(a.right) && (!a.from || a.from.includes(r.stage))) {
+        const ctrl = data.controls.find((x) => x.operation === op),
+          fields =
+            ctrl?.evidence === 'Required' && !a.fields.some((f) => f.key === 'file')
+              ? [...a.fields, f('file', 'Supporting evidence', 'file')]
+              : a.fields,
+          label = ctrl?.secondReview === 'Required' ? 'Request approval · ' + a.label : a.label
+        add(label, () =>
+          act(
+            op,
+            documentFields(fields, r),
+            label,
+            {
+              timezone: 'Asia/Kolkata',
+              currency: 'GBP',
+              visaCircumstances: r.visaCircumstances || [],
+            },
+            label,
+          ),
+        )
+      }
+    }
+  if (type === 'leads' && !r.caseId && r.status !== 'Closed') {
+    add('Update enquiry', () =>
+      act(
+        'status',
+        [
+          sel('status', 'Enquiry stage', [
+            'Contacted',
+            'Counselling in progress',
+            'Ready to apply',
+            'Closed',
+          ]),
+          f('next', 'Next action'),
+          f('due', 'Follow-up', 'date'),
+          f('reason', 'Notes or closure reason', 'textarea'),
+        ],
+        'Update enquiry',
+      ),
+    )
+    add('Convert to application', () =>
+      act('convert', [f('courseId', 'Programme', 'course')], 'Convert enquiry'),
+    )
+  }
+  if (['cases', 'leads', 'agencies'].includes(type) && allowed('messages'))
+    add('Compose message', () => compose(type, r))
+  if (type === 'agencies' && allowed('agencies'))
+    for (const s of ['Active', 'Blocked', 'Declined'].filter((x) => x !== r.status))
+      add(s === 'Active' ? 'Approve or reinstate' : s, () =>
+        status(s, [f('reason', 'Decision reason', 'textarea')]),
+      )
+  if (type === 'agencies' && allowed('agencies'))
+    add('Edit agency profile', () => act('editProfile', forms.agencies, 'Edit agency profile', r))
+  if (type === 'agencies' && allowed('agencies'))
+    add('Agency permissions', () =>
+      act(
+        'permissions',
+        [f('grants', 'Enabled agency permissions', 'multi', agencyRights)],
+        'Agency permissions',
+        { grants: r.allowedRights || agencyRights },
+      ),
+    )
+  if (
+    type === 'approvals' &&
+    allowed('approve') &&
+    r.status === 'Pending' &&
+    r.requester !== actor.email
+  ) {
+    for (const op of ['approve', 'decline'])
+      add(human(op) + ' request', () =>
+        act(op, [f('notes', 'Review notes', 'textarea')], human(op) + ' request'),
+      )
+  }
+  if (type === 'schedules' && allowed('scheduleReports'))
+    add(r.status === 'Active' ? 'Pause schedule' : 'Resume schedule', () =>
+      status(r.status === 'Active' ? 'Paused' : 'Active'),
+    )
+  if (type === 'offerTemplates' && allowed('catalogue'))
+    add('Edit template', () => act('edit', forms.offerTemplates, 'Edit offer template', r))
+  if (type === 'employees' && hrCan(actor, type))
+    add('Revise salary', () => act('salary', salaryFields, 'Salary revision'))
+  if (
+    type === 'lifecycle' &&
+    hrCan(actor, type) &&
+    r.kind === 'Exit' &&
+    r.status === 'Settlement due'
+  )
+    add('Complete settlement', () =>
+      act('settle', settlementFields, 'Approve final settlement and end access'),
+    )
+  if (
+    type === 'roles' &&
+    allowed('access') &&
+    r.preset !== 'administrator' &&
+    (r.org === actor.org || actor.org === internal) &&
+    r.grants.every((p) => allowed(p))
+  )
+    add('Edit permissions', () => act(r.preset ? 'preset' : 'edit', forms.roles, 'Edit role', r))
+  if (type === 'members' && allowed('access') && r.email !== actor.email) {
+    add('Request password reset', () =>
+      form({
+        title: 'Request password reset',
+        kicker: r.email,
+        fields: [],
+        submit: demoMode() ? 'Record sample reset' : 'Send reset email',
+        save: async () => {
+          await command(type, 'resetCredential', {}, r)
+          if (!demoMode()) await sendPasswordResetEmail(auth, r.email)
+          notify(demoMode() ? 'Sample reset recorded' : 'Password reset email requested')
+        },
+      }),
+    )
+    add('Change role', () =>
+      act('changeRole', [f('roleId', 'Role', 'role')], 'Change role', { org: r.org }),
+    )
+    add(r.status === 'Active' ? 'Disable account' : 'Activate account', () =>
+      status(r.status === 'Active' ? 'Disabled' : 'Active'),
+    )
+  }
+  if (type === 'courses' && allowed('catalogue'))
+    add(r.status === 'Active' ? 'Archive programme' : 'Activate programme', () =>
+      status(r.status === 'Active' ? 'Archived' : 'Active'),
+    )
+  if (type === 'tasks')
+    add('Assign or reschedule', () =>
+      act(
+        'schedule',
+        [
+          f('owner', 'Task owner', 'staff'),
+          f('due', 'Due date', 'date'),
+          f('notes', 'Notes', 'textarea', null, false),
+        ],
+        'Assign or reschedule',
+        { ...r, owner: r.owner || actor.email },
+      ),
+    )
+  if (type === 'tasks')
+    for (const s of ['To do', 'In progress', 'Done'].filter((x) => x !== r.status))
+      add(s, () => status(s))
+  if (type === 'messages' && actor.org !== internal && r.shared) {
+    if (!(r.readBy || []).includes(actor.email))
+      add('Mark as read', () => act('read', [], 'Mark as read'))
+    add('Reply to Hallbridge', () =>
+      act('reply', [f('text', 'Reply', 'textarea')], 'Reply to Hallbridge'),
+    )
+  }
+  if (type === 'messages' && r.status === 'Unmatched')
+    add('Link to application', () =>
+      act(
+        'link',
+        [
+          sel(
+            'caseId',
+            'Application',
+            data.cases.map((a) => a.id),
+          ),
+        ],
+        'Link reply',
+      ),
+    )
+  if (
+    type === 'messages' &&
+    actor.org === internal &&
+    r.category === 'concern' &&
+    r.resolution !== 'Resolved'
+  )
+    add('Resolve concern', () =>
+      act('resolve', [f('notes', 'Resolution and follow-up', 'textarea')], 'Resolve concern'),
+    )
+  if (type === 'messages' && r.status === 'Draft' && actor.org === internal)
+    add('Queue for delivery', () =>
+      act(
+        'queueDraft',
+        [],
+        'Queue ' + r.channel + ' to ' + r.destination,
+        {},
+        'Queue for delivery',
+      ),
+    )
+  if (type === 'messages' && r.status === 'Failed')
+    add('Retry delivery', () =>
+      act(
+        'retry',
+        [f('destination', 'Delivery destination', r.channel === 'Email' ? 'email' : 'tel')],
+        'Queue retry',
+        { destination: r.destination },
+      ),
+    )
+  if (type === 'payroll') {
+    if (hrCan(actor, type) && r.status !== 'Paid')
+      add(r.status === 'Draft' ? 'Approve payslip' : 'Mark paid', () =>
+        status(r.status === 'Draft' ? 'Approved' : 'Paid'),
+      )
+    if (r.status === 'Draft' && hrCan(actor, type))
+      add('Recalculate draft', () =>
+        act(
+          'recalculate',
+          forms.payroll.filter((f) => !['employee', 'month'].includes(f.key)),
+          'Recalculate draft',
+          r,
+        ),
+      )
+    if (r.status !== 'Draft') add('Print payslip', () => window.print())
+  }
+  if (type === 'bonuses' && hrCan(actor, type) && r.status === 'Proposed')
+    for (const s of ['Approved', 'Declined']) add(s, () => status(s))
+  if (type === 'warnings') {
+    if (hrCan(actor, type) && r.status !== 'Withdrawn')
+      add('Withdraw warning', () => status('Withdrawn'))
+    if (r.employeeEmail === actor.email && r.status === 'Active')
+      add('Acknowledge', () => status('Acknowledged'))
+  }
+  if (type === 'appraisals') {
+    const next = {
+      'Self review': 'Manager review',
+      'Manager review': 'HR review',
+      'HR review': 'Completed',
+    }[r.status]
+    if (
+      next &&
+      (hrCan(actor, type) ||
+        (r.manager === actor.email && r.status === 'Manager review') ||
+        (r.employeeEmail === actor.email && r.status === 'Self review'))
+    )
+      add('Submit ' + r.status.toLowerCase(), () =>
+        status(next, next === 'Completed' ? finalReviewFields : reviewFields),
+      )
+  }
+  const linked = data.messages.filter(
+    (m) => m.reference === id || (type === 'agencies' && m.org === id),
+  )
+  const notes = data.notes.filter((n) => n.reference === id)
+  const tabs =
+    type === 'cases'
+      ? [
+          'Overview',
+          'Documents',
+          'History',
+          'Communications',
+          ...(allowed('assess') ? ['Internal notes'] : []),
+        ]
+      : ['Overview']
+  return (
+    <Modal
+      wide
+      title={r.name || r.subject || r.employeeName || titles[type]}
+      kicker={type === 'cases' ? r.id : titles[type]}
+      close={close}
+    >
+      <div className="recordbody">
+        <div className="recordmeta">
+          <Badge value={r.stage || r.status || 'Recorded'} />
+          <small>Updated {date(r.updated || r.created)}</small>
+        </div>
+        {tabs.length > 1 && (
+          <div className="tabs">
+            {tabs.map((t) => (
+              <button key={t} className={t === tab ? 'on' : ''} onClick={() => T(t)}>
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === 'Overview' && (
+          <>
+            {type === 'cases' ? (
+              <>
+                <div className="casebanner">
+                  <GraduationIcon />
+                  <div>
+                    <b>{r.course}</b>
+                    <small>
+                      {r.campus} · {r.level} · {r.intake}
+                    </small>
+                  </div>
+                </div>
+                <div className="nextbox">
+                  <div>
+                    <small>Next action</small>
+                    <b>{r.next || 'Review application'}</b>
+                  </div>
+                  <div>
+                    <small>Assigned officer</small>
+                    <b>
+                      {data.members.find((m) => m.id === r.owner)?.name || r.owner || 'Unassigned'}
+                    </b>
+                  </div>
+                  <div>
+                    <small>Due date</small>
+                    <b>{date(r.due)}</b>
+                  </div>
+                </div>
+                <h3>Student details</h3>
+                <Values
+                  r={Object.fromEntries(
+                    ['studentId', 'email', 'phone', 'whatsapp', 'state', 'city', 'preference'].map(
+                      (k) => [k, r[k] || '—'],
+                    ),
+                  )}
+                />
+                <h3>Application details</h3>
+                <Values
+                  r={{
+                    route: r.route,
+                    agency: data.agencies.find((g) => g.id === r.org)?.name || 'Direct',
+                    source: r.source || r.route,
+                    originalCounsellor: r.counsellor || '',
+                    submitted: r.submitted ? date(r.submitted) : 'Draft',
+                    conditions: r.conditions || '',
+                    retentionHold: r.hold ? 'Active' : '',
+                  }}
+                />
+              </>
+            ) : (
+              <Values r={r} />
+            )}
+            {r.payload && (
+              <>
+                <h3>Requested change</h3>
+                <Values r={r.payload} />
+                {r.payload.file && btn('Download supporting evidence', () => dl(r.payload.file))}
+              </>
+            )}
+            {r.payHistory?.length > 0 && (
+              <>
+                <h3>Salary history</h3>
+                {r.payHistory.map((h, i) => (
+                  <Values key={i} r={h} />
+                ))}
+              </>
+            )}
+            {r.grants && (
+              <div className="chips">
+                {r.grants.map((p) => (
+                  <span key={p}>{rights[p]}</span>
+                ))}
+              </div>
+            )}
+            {r.caseId &&
+              data.cases.some((a) => a.id === r.caseId) &&
+              btn('Open linked application', () => open('cases', r.caseId))}
+            {r.file && btn('Download ' + r.file.name, () => dl(r.file))}
+            {r.checklist?.map((x, i) => (
+              <label className="checkitem" key={i}>
+                <input
+                  type="checkbox"
+                  checked={x.done}
+                  onChange={() =>
+                    command(type, 'check', { index: i }, r).catch((e) => notify(e.message))
+                  }
+                />
+                {x.label}
+              </label>
+            ))}
+            {type === 'messages' && r.html && (
+              <iframe className="preview" title="Email content" sandbox="" srcDoc={r.html} />
+            )}
+            {type !== 'cases' && r.history?.length > 0 && <Timeline items={r.history} />}
+            {type === 'agencies' && linked.length > 0 && (
+              <>
+                <h3>Agency communications</h3>
+                {linked.map((m) => (
+                  <button className="listline" key={m.id} onClick={() => open('messages', m.id)}>
+                    {m.subject || m.text}
+                    <Badge value={m.status} />
+                  </button>
+                ))}
+              </>
+            )}
+          </>
+        )}
+        {tab === 'Documents' && (
+          <div>
+            <p className="notice">
+              Use the applicant’s qualifications and individual UKVI checklist to determine which
+              evidence applies.{' '}
+              <a href={sources.admissions} target="_blank" rel="noreferrer">
+                University guidance
+              </a>{' '}
+              ·{' '}
+              <a href={sources.visa} target="_blank" rel="noreferrer">
+                UK Student visa guidance
+              </a>
+            </p>
+            {[
+              ['Admission requirements', r.required],
+              ['Visa requirements', r.visaRequired || []],
+              ['Final qualifications for CAS', r.casRequired || []],
+              [
+                'Additional admissions evidence',
+                admissionsDocuments.filter(
+                  (k) => !r.required.includes(k) && !r.casRequired?.includes(k),
+                ),
+              ],
+              [
+                'Additional visa evidence',
+                visaDocuments.filter((k) => !r.visaRequired?.includes(k)),
+              ],
+              [
+                'Previously recorded evidence',
+                Object.keys(r.docs).filter(
+                  (k) =>
+                    !admissionsDocuments.includes(k) &&
+                    !visaDocuments.includes(k) &&
+                    !r.required.includes(k),
+                ),
+              ],
+            ].map(([title, items], i) =>
+              items.length || i === 1 ? (
+                <details key={title} open={i < 2}>
+                  <summary>
+                    {title} ({items.length})
+                  </summary>
+                  {i === 1 && (
+                    <p className="notice">
+                      {r.visaRequired
+                        ? 'Passport evidence is reused from admissions.'
+                        : 'An officer can set visa requirements after the offer.'}{' '}
+                      The CAS reference and statement are recorded in the CAS step.
+                    </p>
+                  )}
+                  {items.map((k) => (
+                    <div className="docrow" key={k}>
+                      <FileText size={19} />
+                      <div>
+                        <b>{k}</b>
+                        {guidance[k] && <small>{guidance[k]}</small>}
+                        <small>
+                          {r.required.includes(k)
+                            ? 'Required for admission'
+                            : r.casRequired?.includes(k)
+                              ? 'Required for CAS'
+                              : r.visaRequired?.includes(k)
+                                ? 'Required for visa'
+                                : 'Supporting evidence'}
+                          {r.docs[k]?.reason ? ' · ' + r.docs[k].reason : ''}
+                        </small>
+                        {r.docs[k]?.versions.map((v, i) => (
+                          <button
+                            className="link"
+                            key={i}
+                            disabled={!v.file}
+                            onClick={() => dl(v.file)}
+                          >
+                            Version {i + 1} · {v.file?.name || 'Restricted file'}
+                            <Download size={12} />
+                          </button>
+                        ))}
+                      </div>
+                      <Badge value={r.docs[k]?.status || 'Missing'} />
+                      {allowed('upload') && (
+                        <button
+                          className="link"
+                          aria-label={'Upload ' + k}
+                          onClick={() =>
+                            act(
+                              'upload',
+                              documentFields(actions.upload.fields, r),
+                              'Upload document',
+                              { document: k },
+                              'Save file',
+                            )
+                          }
+                        >
+                          Upload
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </details>
+              ) : null,
+            )}
+            <h3>University and visa correspondence</h3>
+            {r.history
+              .filter((e) =>
+                [
+                  'Issue conditional offer',
+                  'Issue revised offer',
+                  'Record payment',
+                  'Record CAS',
+                  'Record visa outcome',
+                ].includes(e.action),
+              )
+              .map((e, i) => (
+                <div key={i} className="docrow">
+                  <div>
+                    <b>{e.action}</b>
+                    <small>
+                      {e.reference || e.result || ''} · {date(e.at)}
+                    </small>
+                  </div>
+                  {e.file && (
+                    <button className="link" onClick={() => dl(e.file)}>
+                      {e.file.name}
+                      <Download size={12} />
+                    </button>
+                  )}
+                </div>
+              ))}
+          </div>
+        )}
+        {tab === 'History' && <Timeline items={r.history} dl={dl} />}
+        {tab === 'Internal notes' &&
+          (notes.length ? (
+            notes.map((n) => (
+              <div key={n.id} className="note">
+                <b>{n.actor}</b>
+                <p>{n.name}</p>
+                <small>{date(n.created)}</small>
+              </div>
+            ))
+          ) : (
+            <Empty text="No internal notes yet." />
+          ))}
+        {tab === 'Communications' &&
+          (linked.length ? (
+            linked.map((m) => (
+              <button key={m.id} className="listline" onClick={() => open('messages', m.id)}>
+                {m.subject || m.text}
+                <Badge value={m.status} />
+              </button>
+            ))
+          ) : (
+            <Empty text="No shared messages yet." />
+          ))}
+        {choices.length > 0 && (
+          <div className="recordactions">
+            <h3>Available actions</h3>
+            <div>{choices}</div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
+function GraduationIcon() {
+  return <FileText size={26} />
+}
+function Timeline({ items, dl }) {
+  return (
+    <ol className="timeline">
+      {[...items].reverse().map((e, i) => (
+        <li key={i}>
+          <b>{e.action}</b>
+          <small>
+            {date(e.at)} · {e.actor}
+          </small>
+          <Values r={e} omit={['action', 'at', 'actor']} />
+          {e.file && dl && (
+            <button className="link" onClick={() => dl(e.file)}>
+              {e.file.name}
+              <Download size={12} />
+            </button>
+          )}
+        </li>
+      ))}
+    </ol>
+  )
+}
+export function Composer({ type, record, close }) {
+  const { data, actor, command } = useCRM(),
+    [category, K] = useState('followup'),
+    [caseId, A] = useState(type === 'cases' ? record.id : ''),
+    [student, S] = useState(type !== 'agencies'),
+    [selected, G] = useState(type === 'agencies' ? [record.id] : []),
+    [channels, H] = useState(['Email']),
+    [detail, D] = useState(''),
+    [attachment, AF] = useState(null),
+    [followUp, FU] = useState(''),
+    [error, E] = useState(''),
+    [busy, B] = useState(false)
+  const app = data.cases.find((a) => a.id === caseId),
+    lead = type === 'leads' ? record : null
+  const agencies = data.agencies.filter((g) => g.status === 'Active' && (!app || g.id === app.org))
+  const recipients = [
+    ...(student && app ? [app] : []),
+    ...(lead ? [lead] : []),
+    ...agencies.filter((g) => selected.includes(g.id)),
+  ]
+  const toggle = (v, k, set) => set(v.includes(k) ? v.filter((x) => x !== k) : [...v, k])
+  return (
+    <Modal title="Compose communication" kicker="Outbox" close={close}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          B(true)
+          try {
+            await command('messages', 'compose', {
+              category,
+              caseId,
+              leadId: lead?.id || '',
+              student,
+              agencies: selected,
+              channels,
+              detail,
+              followUp,
+              ...(attachment ? { file: await upload(attachment) } : {}),
+            })
+            close()
+          } catch (ex) {
+            E(ex.message)
+          } finally {
+            B(false)
+          }
+        }}
+      >
+        <div className="fields">
+          <label>
+            Category
+            <select aria-label="Category" value={category} onChange={(e) => K(e.target.value)}>
+              {Object.entries(categories).map(([k, [n]]) => (
+                <option key={k} value={k}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!lead && (
+            <label>
+              Application
+              <select
+                aria-label="Application"
+                value={caseId}
+                onChange={(e) => {
+                  A(e.target.value)
+                  G([])
+                }}
+              >
+                <option value="">Agency announcement</option>
+                {data.cases.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} · {a.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <fieldset className="checkgrid">
+            <legend>Channels</legend>
+            {['Email', 'WhatsApp'].map((x) => (
+              <label key={x}>
+                <input
+                  type="checkbox"
+                  checked={channels.includes(x)}
+                  onChange={() => toggle(channels, x, H)}
+                />
+                {x}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="checkgrid">
+            <legend>Recipients</legend>
+            {!lead && !app && agencies.length > 0 && (
+              <button
+                type="button"
+                className="link"
+                onClick={() =>
+                  G(agencies.filter((g) => g.announcements === 'Opted in').map((g) => g.id))
+                }
+              >
+                Select all opted-in agencies
+              </button>
+            )}
+            {lead && <span>{lead.name}</span>}
+            {app && (
+              <label>
+                <input type="checkbox" checked={student} onChange={(e) => S(e.target.checked)} />
+                {app.name}
+              </label>
+            )}
+            {!lead &&
+              agencies.map((g) => (
+                <label key={g.id}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(g.id)}
+                    onChange={() => toggle(selected, g.id, G)}
+                  />
+                  {g.name}
+                </label>
+              ))}
+          </fieldset>
+          <label>
+            Follow-up date
+            <input type="date" value={followUp} onChange={(e) => FU(e.target.value)} />
+          </label>
+          <label>
+            Attachment
+            <input type="file" onChange={(e) => AF(e.target.files[0])} />
+          </label>
+          <label className="span2">
+            Additional message
+            <textarea value={detail} onChange={(e) => D(e.target.value)} />
+          </label>
+        </div>
+        <div className="pad">
+          <h3>Delivery preview</h3>
+          {recipients.map((r) => (
+            <small key={r.id}>
+              {r.name} ·{' '}
+              {channels.map((c) => (c === 'Email' ? r.email : r.whatsapp || r.phone)).join(' · ')}
+            </small>
+          ))}
+          <p className="pre">
+            {
+              renderMessage(
+                category,
+                recipients[0]?.name || 'recipient',
+                caseId || lead?.id,
+                detail,
+              ).text
+            }
+          </p>
+          <p className="notice">
+            Messages stay queued until SMTP and WhatsApp delivery are connected.
+          </p>
+          {error && <p className="error">{error}</p>}
+        </div>
+        <div className="modalfoot">
+          <button className="primary" disabled={busy || !recipients.length || !channels.length}>
+            <Send size={16} />
+            {busy ? 'Queuing…' : 'Queue communication'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
