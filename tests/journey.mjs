@@ -32,7 +32,9 @@ try {
   await p.getByText('Entry review · Meets published requirements').waitFor()
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await p.getByRole('button', { name: 'Close dialog', exact: true }).click()
-  await p.goto((process.env.TEST_URL || 'http://localhost:5173') + '/?workspace=sample#settings')
+  await p.getByRole('button', { name: 'Open navigation' }).click()
+  await p.locator('nav').getByRole('button', { name: 'Course master', exact: true }).click()
+  await p.getByRole('button', { name: 'New programme', exact: true }).waitFor()
   await p.getByRole('button', { name: 'Use YSJ Computer Science MSc' }).click()
   dialog = p.locator('dialog').last()
   assert.match(

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import {
   LayoutDashboard,
+  BookOpen,
   Files,
   UsersRound,
   ListChecks,
@@ -52,6 +53,7 @@ const groups = [
   [
     'Management',
     [
+      ['courses', 'Course master', BookOpen, 'catalogue'],
       ['reports', 'Reports', ChartNoAxesCombined, 'reports'],
       ['hr', 'People & HR', BriefcaseBusiness],
       ['access', 'Roles & access', ShieldCheck, 'access'],
