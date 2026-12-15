@@ -473,7 +473,7 @@ test('every CRM template has an actionable button and the same destination in pl
     const primary = html.match(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/)
     assert.ok(primary, kind)
     const url = new URL(primary[1].replaceAll('&amp;', '&'))
-    assert.ok(text.includes(primary[2] + ': ' + url.href), kind)
+    assert.ok(text.includes(primary[2].replaceAll('&amp;', '&') + ': ' + url.href), kind)
     if (url.protocol === 'mailto:') {
       assert.equal(url.pathname, 'connect@hallbridgecrm.com')
       assert.ok(url.searchParams.get('subject').includes('HB-1 & 2'))
