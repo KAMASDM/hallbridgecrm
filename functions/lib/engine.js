@@ -1,3 +1,4 @@
+import { courseChange, courseIndex, courseKey, importCourseId } from './courseImport.js'
 import { reviewBands } from './admissions.js'
 import { documentFields, visaRequired, casRequired } from './documents.js'
 import { reviewFields, finalReviewFields, hrCan, hrAccess } from './people.js'
@@ -217,20 +218,20 @@ export async function command(db, a, c, now, id, approved = false) {
     return r
   }
   const checkCourse = async (d, exclude) => {
-    const existing = await db.find('courses', 'name', d.name)
+    const existing = await db.find('courses', 'org', internal)
     must(
       !existing.some(
-        (x) =>
-          x.id !== exclude &&
-          x.status === 'Active' &&
-          (x.university || 'York St John University') ===
-            (d.university || 'York St John University') &&
-          x.campus === d.campus &&
-          x.level === d.level &&
-          x.intake === d.intake,
+        (x) => x.id !== exclude && x.status === 'Active' && courseKey(x) === courseKey(d),
       ),
       'This programme combination is already active',
     )
+  }
+  const availableCourseId = async (d) => {
+    const base = await importCourseId(d)
+    let key = base,
+      suffix = 0
+    while (await db.get('courses', key)) key = base + '_' + ++suffix
+    return key
   }
   const newCase = async (d, source, agency, lead) => {
     const course = await db.get('courses', d.courseId)
@@ -314,6 +315,48 @@ export async function command(db, a, c, now, id, approved = false) {
     d.bonusIds = bonus.map((b) => b.id)
   }
   let result
+  if (type === 'courses' && c.op === 'bulkImport') {
+    must(org === internal && has(a, 'catalogue'), 'Catalogue permission required')
+    must(
+      Array.isArray(input.rows) && input.rows.length > 0 && input.rows.length <= 25,
+      'Import up to 25 rows per batch',
+    )
+    const index = courseIndex(await db.find('courses', 'org', internal))
+    const seen = new Set(),
+      outcomes = []
+    for (const item of input.rows) {
+      const d = validate(forms.courses, item.values)
+      must(d.university, 'Enter awarding university')
+      const key = courseKey(d)
+      if (seen.has(key)) {
+        outcomes.push({ status: 'Skipped', reason: 'Duplicate row in batch.' })
+        continue
+      }
+      seen.add(key)
+      const change = courseChange(d, index)
+      if (change.status === 'Skipped') {
+        outcomes.push(change)
+        continue
+      }
+      if (
+        (change.id || '') !== (item.id || '') ||
+        (change.version || '') !== (item.version || '')
+      ) {
+        outcomes.push({
+          status: 'Skipped',
+          reason: 'Catalogue changed after preview. Re-upload to review.',
+        })
+        continue
+      }
+      let saved
+      if (change.status === 'Create') {
+        saved = make(type, { ...d, status: 'Active' }, await availableCourseId(d))
+      } else saved = update(type, index.get(key)[0], change.changes)
+      audit('Course import · ' + change.status, saved.id)
+      outcomes.push({ status: change.status === 'Create' ? 'Created' : 'Updated' })
+    }
+    return outcomes
+  }
   if (c.op === 'create') {
     if (hrTypes.includes(type)) {
       must(a.org === internal)
@@ -395,7 +438,7 @@ export async function command(db, a, c, now, id, approved = false) {
     } else if (type === 'courses') {
       must(org === internal)
       await checkCourse(d)
-      result = make(type, { ...d, status: 'Active' })
+      result = make(type, { ...d, status: 'Active' }, await availableCourseId(d))
     } else if (type === 'tasks') {
       const user = await read('members', d.owner)
       must(user.org === org, 'Assign to a workspace colleague')

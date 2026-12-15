@@ -1,3 +1,4 @@
+import CourseImport from './CourseImport'
 import { ysjComputerScience } from './universityCourses'
 import { JourneyBoard, AdmissionEstimate, StageThreads, transitionFields } from './Journey'
 import {
@@ -99,6 +100,7 @@ const descriptions = {
 }
 export function RecordList({ type, initial = '' }) {
   const { data, actor, allowed, create, open, form, command, compose, notify } = useCRM(),
+    [courseImport, setCourseImport] = useState(false),
     [board, setBoard] = useState(false),
     [query, Q] = useState(''),
     [filter, F] = useState(initial),
@@ -226,6 +228,11 @@ export function RecordList({ type, initial = '' }) {
           </button>
         )}
         {type === 'courses' && allowed('catalogue') && (
+          <button className="secondary" onClick={() => setCourseImport(true)}>
+            Bulk upload courses
+          </button>
+        )}
+        {type === 'courses' && allowed('catalogue') && (
           <button
             className="secondary"
             onClick={() =>
@@ -266,6 +273,7 @@ export function RecordList({ type, initial = '' }) {
           </button>
         )}
       </div>
+      {courseImport && <CourseImport close={() => setCourseImport(false)} />}
       {payRun && <PayrollRun close={() => PR(false)} />}
       {type === 'messages' && (
         <div className="tabs">

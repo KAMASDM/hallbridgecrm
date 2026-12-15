@@ -1651,3 +1651,22 @@ dialog::backdrop {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.importbody {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.importbody > a,
+.importbody > button {
+  justify-self: start;
+}
+.importbody .tablewrap {
+  max-width: 100%;
+}
+.importbody summary {
+  cursor: pointer;
+}
+.pagehead:has(button:nth-of-type(3)) {
+  flex-wrap: wrap;
+}

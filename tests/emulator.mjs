@@ -108,6 +108,40 @@ assert.equal(created[0].result, created[1].result)
 assert.match(created[0].result, /^HB-/)
 const id = created[0].result
 assert.equal((await invoke(south, { op: 'list', type: 'cases' })).result.rows.length, 0)
+const courseRow = {
+  university: 'CSV Test University',
+  name: 'CSV Programme',
+  campus: 'York',
+  level: 'PG',
+  intake: 'Spring',
+  academicEntry: '70%',
+  deposit: '500',
+}
+const bulk = (rows) => ({
+  type: 'courses',
+  op: 'bulkImport',
+  requestId: crypto.randomUUID(),
+  data: { rows },
+})
+assert.ok((await invoke(north, bulk([{ values: courseRow }]))).error)
+const matching = await Promise.all([1, 2].map(() => invoke(staff, bulk([{ values: courseRow }]))))
+assert.deepEqual(matching.map((r) => r.result[0].status).sort(), ['Created', 'Skipped'])
+const imported = (await invoke(staff, { op: 'list', type: 'courses' })).result.rows.find(
+  (r) => r.name === courseRow.name,
+)
+const update = {
+  values: { ...courseRow, academicEntry: '75%' },
+  id: imported.id,
+  version: imported.updated,
+}
+delete update.values.deposit
+assert.equal((await invoke(staff, bulk([update]))).result[0].status, 'Updated')
+assert.equal(
+  (await invoke(staff, bulk([{ ...update, values: { ...update.values, academicEntry: '80%' } }])))
+    .result[0].status,
+  'Skipped',
+)
+assert.equal((await fs.doc('hb_courses/' + imported.id).get()).data().deposit, '500')
 const attachment = await invoke(north, {
   op: 'uploadFile',
   base64: Buffer.from('student evidence').toString('base64'),
