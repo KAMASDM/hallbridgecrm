@@ -3,6 +3,10 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import {
+  House,
+  GraduationCap,
+  SquareCheck,
+  Send,
   LayoutDashboard,
   BookOpen,
   Files,
@@ -61,6 +65,12 @@ const groups = [
       ['settings', 'Settings', Settings2],
     ],
   ],
+]
+const quickTabs = [
+  ['home', 'Home', House],
+  ['cases', 'Students', GraduationCap],
+  ['tasks', 'Tasks', SquareCheck],
+  ['messages', 'Inbox', Send],
 ]
 const subtabs = {
   hr: hrTypes,
@@ -405,24 +415,28 @@ function App() {
             )}
           </div>
           <div className="bottomnav" role="navigation" aria-label="Quick navigation">
-            {['home', 'cases', 'tasks', 'messages'].map((key) => {
-              const link = activeGroups.flatMap((group) => group[1]).find(([k]) => k === key)
-              if (!link) return null
-              const Icon = link[2]
-              return (
+            {quickTabs
+              .filter(([key]) => activeGroups.some(([, links]) => links.some(([k]) => k === key)))
+              .map(([key, label, Icon]) => (
                 <button
                   key={key}
+                  aria-label={label}
+                  title={label}
                   aria-current={current === key ? 'page' : undefined}
                   onClick={() => nav(key)}
                 >
-                  <Icon size={19} />
-                  {{ home: 'Home', cases: 'Students', tasks: 'Tasks', messages: 'Inbox' }[key]}
+                  <Icon size={25} strokeWidth={1.9} />
                 </button>
-              )
-            })}
-            <button onClick={() => J('More options')}>
-              <Menu size={19} />
-              More
+              ))}
+            <button
+              aria-label="More"
+              title="More"
+              aria-haspopup="dialog"
+              aria-expanded={utility === 'More options'}
+              aria-current={quickTabs.some(([key]) => key === current) ? undefined : 'true'}
+              onClick={() => J('More options')}
+            >
+              <Avatar name={actor.name} size={26} />
             </button>
           </div>
         </main>
@@ -435,6 +449,13 @@ function App() {
           <div className="pad">
             {utility === 'More options' ? (
               <>
+                <button className="listline" onClick={() => J('Account')}>
+                  <span>
+                    {actor.name}
+                    <small>Account</small>
+                  </span>
+                  <Avatar name={actor.name} />
+                </button>
                 {activeGroups.map(([label, items]) => (
                   <section key={label}>
                     <h3>{label}</h3>
