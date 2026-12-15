@@ -1,3 +1,4 @@
+import { reviewBands } from './admissions.js'
 import { documentFields, visaRequired, casRequired } from './documents.js'
 import { reviewFields, finalReviewFields, hrCan, hrAccess } from './people.js'
 import {
@@ -73,6 +74,7 @@ export function readable(a, t) {
   if (t === 'offerTemplates') return has(a, 'catalogue') || has(a, 'offer')
   if (t === 'controls')
     return a.org === internal && ['catalogue', 'assess', 'progress', 'offer'].some((p) => has(a, p))
+  if (t === 'notes') return a.org === internal && (has(a, 'admissions') || has(a, 'assess'))
   if (t === 'courses') return ['intake', 'admissions', 'catalogue'].some((p) => has(a, p))
   if (t === 'members' && has(a, 'tasks')) return true
   if (hrTypes.includes(t))
@@ -84,6 +86,7 @@ export function readable(a, t) {
 export function visible(a, t, r) {
   if (t === 'agencies' && a.org !== internal) return r.id === a.org
   if (!scope(a, r) && t !== 'courses') return false
+  if (t === 'notes') return readable(a, t)
   if (t === 'controls' || t === 'offerTemplates') return readable(a, t)
   if (t === 'messages' && r.category === 'report')
     return a.org === internal && has(a, 'scheduleReports')
@@ -148,6 +151,8 @@ export function validate(fields, input) {
     must(s.length <= 8000 && (!f.required || s.length), 'Invalid ' + f.label)
     if (f.type === 'email')
       must(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s), 'Enter a valid email address')
+    if (f.type === 'url')
+      must(/^https:\/\/[^\s/]+\/.+$/i.test(s), 'Enter an HTTPS university course URL')
     if (f.type === 'tel') must(/^\+[\d ()-]{7,20}$/.test(s), 'Include the phone country code')
     if (f.type === 'number') must(Number.isFinite(+s) && +s >= 0, 'Enter a positive amount or zero')
     if (f.type === 'date')
@@ -210,6 +215,22 @@ export async function command(db, a, c, now, id, approved = false) {
     const r = await db.get(t, key)
     must(r && (scope(a, r) || (t === 'agencies' && r.id === a.org)), 'Record unavailable')
     return r
+  }
+  const checkCourse = async (d, exclude) => {
+    const existing = await db.find('courses', 'name', d.name)
+    must(
+      !existing.some(
+        (x) =>
+          x.id !== exclude &&
+          x.status === 'Active' &&
+          (x.university || 'York St John University') ===
+            (d.university || 'York St John University') &&
+          x.campus === d.campus &&
+          x.level === d.level &&
+          x.intake === d.intake,
+      ),
+      'This programme combination is already active',
+    )
   }
   const newCase = async (d, source, agency, lead) => {
     const course = await db.get('courses', d.courseId)
@@ -373,17 +394,7 @@ export async function command(db, a, c, now, id, approved = false) {
       })
     } else if (type === 'courses') {
       must(org === internal)
-      const existing = await db.find(type, 'name', d.name)
-      must(
-        !existing.some(
-          (x) =>
-            x.status === 'Active' &&
-            x.campus === d.campus &&
-            x.level === d.level &&
-            x.intake === d.intake,
-        ),
-        'This programme combination is already active',
-      )
+      await checkCourse(d)
       result = make(type, { ...d, status: 'Active' })
     } else if (type === 'tasks') {
       const user = await read('members', d.owner)
@@ -579,6 +590,8 @@ export async function command(db, a, c, now, id, approved = false) {
           shared: !!r.agencyRecipient || a.org !== internal,
           actorOrg: a.org,
           destination,
+          recipientType: r.agencyRecipient ? 'agencies' : r === lead ? 'leads' : 'cases',
+          recipientId: r.id,
           channel,
           category: input.category,
           reference: ref?.id || lead?.caseId || lead?.id || '',
@@ -774,6 +787,14 @@ export async function command(db, a, c, now, id, approved = false) {
         casRequired: casRequired(course.level, d.admissionsCircumstances),
         admissionsCircumstances: d.admissionsCircumstances || [],
       })
+    } else if (type === 'cases' && c.op === 'entryProfile') {
+      must(org === internal && has(a, 'admissions') && reviewBands.includes(input.entryProfile))
+      must(
+        r.stage === 'Draft' ||
+          ['Submitted', 'Assessment', 'Awaiting documents', 'Ready for decision'].includes(r.stage),
+        'Entry review is closed after a decision',
+      )
+      result = update(type, r, { entryProfile: input.entryProfile })
     } else if (type === 'cases') {
       const act = actions[c.op]
       must(act, 'Unknown workflow action')
@@ -781,6 +802,34 @@ export async function command(db, a, c, now, id, approved = false) {
       if (act.from) must(act.from.includes(r.stage), 'Action unavailable at this stage')
       const d = validate(documentFields(act.fields, r), input),
         p = {}
+      if (c.op === 'note') {
+        must(org === internal, 'Staff access required')
+        if (input.parentId) {
+          const parent = await read('notes', input.parentId)
+          must(parent.reference === r.id, 'Choose a thread on this application')
+          d.parentId = parent.id
+          d.threadId = parent.threadId || parent.id
+          d.threadStage = parent.stage || r.stage
+        }
+      } else if (org === internal && input.handoff) {
+        d.handoff = validate(
+          [{ key: 'handoff', label: 'Stage handover note', type: 'textarea' }],
+          input,
+        ).handoff
+      }
+      if (input.handoffOwner) {
+        must(
+          org === internal && has(a, 'assign') && act.from,
+          'Stage assignment permission required',
+        )
+        const next = await db.get('members', input.handoffOwner)
+        must(
+          next?.org === internal && next.status === 'Active',
+          'Select an active Hallbridge officer',
+        )
+        d.handoffOwner = next.email
+        p.owner = next.email
+      }
       const control = await db.get('controls', c.op)
       if (control?.evidence === 'Required' && !d.file)
         d.file = validate(
@@ -891,14 +940,33 @@ export async function command(db, a, c, now, id, approved = false) {
       if (c.op === 'conditions') p.conditions = d.conditions
       if (['offer', 'revise'].includes(c.op)) p.conditions = d.conditions
       if (c.op === 'note') {
-        result = make('notes', { name: d.notes, reference: r.id, actor, org: internal })
+        result = make('notes', {
+          name: d.notes,
+          reference: r.id,
+          stage: d.threadStage || r.stage,
+          parentId: d.parentId || '',
+          threadId: d.threadId || '',
+          actor,
+          org: internal,
+        })
       } else {
         p.stage = act.to || p.stage || r.stage
         if (c.op === 'pci')
           p.stage = d.result === 'Pending' ? 'Formal PCI' : 'PCI ' + d.result.toLowerCase()
         if (c.op === 'outcome') p.stage = 'Visa ' + d.result.toLowerCase()
         if (c.op === 'enrol') p.stage = d.result === 'Expected' ? r.stage : d.result
-        p.history = [...r.history, event(act.label, { ...d, stage: p.stage })]
+        const { handoff, handoffOwner, ...publicUpdate } = d
+        if (handoff || handoffOwner || p.stage !== r.stage)
+          make('notes', {
+            name: handoff || d.notes || d.reason || act.label,
+            reference: r.id,
+            stage: p.stage,
+            fromStage: r.stage,
+            nextOwner: handoffOwner || r.owner || '',
+            actor,
+            org: internal,
+          })
+        p.history = [...r.history, event(act.label, { ...publicUpdate, stage: p.stage })]
         if (p.stage !== r.stage) p.stageSince = now
         if (c.op === 'assign')
           for (const task of await db.find('tasks', 'caseId', r.id))
@@ -969,6 +1037,8 @@ export async function command(db, a, c, now, id, approved = false) {
                 channel,
                 destination:
                   channel === 'Email' ? recipient.email : recipient.whatsapp || recipient.phone,
+                recipientType: agencyRecipient ? 'agencies' : 'cases',
+                recipientId: recipient.id,
                 agencyRecipient,
                 shared: false,
                 direction: 'Outgoing',
@@ -987,7 +1057,7 @@ export async function command(db, a, c, now, id, approved = false) {
               {
                 name,
                 org: internal,
-                owner: r.owner || '',
+                owner: p.owner || r.owner || '',
                 caseId: r.id,
                 due: planned(now, days),
                 status: 'To do',
@@ -1010,6 +1080,8 @@ export async function command(db, a, c, now, id, approved = false) {
               destination:
                 channel === 'Email' ? recipient.email : recipient.whatsapp || recipient.phone || '',
               channel,
+              recipientType: recipient.shared ? 'agencies' : 'cases',
+              recipientId: recipient.id,
               category: 'acknowledgement',
               reference: r.id,
               ...renderMessage('acknowledgement', recipient.name, r.id),
@@ -1113,7 +1185,10 @@ export async function command(db, a, c, now, id, approved = false) {
         result = update(type, r, { reference: ref.id, org: ref.org, status: 'Received' })
       } else {
         must(c.op === 'retry' && r.status === 'Failed')
+        must(visible(a, type, r), 'Message unavailable')
         const destination = input.destination || r.destination
+        if (r.channel === 'Email')
+          must(destination === r.destination, 'Compose a new message to change the email recipient')
         validate(
           [
             {
@@ -1225,8 +1300,20 @@ export async function command(db, a, c, now, id, approved = false) {
       result = update(type, r, validate(forms.offerTemplates, input))
     } else if (type === 'courses') {
       need(a, 'catalogue')
-      must(['Active', 'Archived'].includes(input.status))
-      result = update(type, r, { status: input.status })
+      if (c.op === 'edit') {
+        const d = validate(forms.courses, input)
+        if (r.status === 'Active') await checkCourse(d, r.id)
+        const optional = Object.fromEntries(
+          forms.courses
+            .filter((f) => !f.required)
+            .map((f) => [f.key, f.type === 'multi' ? [] : '']),
+        )
+        result = update(type, r, { ...optional, ...d })
+      } else {
+        must(['Active', 'Archived'].includes(input.status))
+        if (input.status === 'Active') await checkCourse(r, r.id)
+        result = update(type, r, { status: input.status })
+      }
     } else if (hrTypes.includes(type)) {
       const self = r.employeeEmail === a.email,
         manager = r.manager === a.email,

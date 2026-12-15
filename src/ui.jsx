@@ -138,7 +138,10 @@ export function Fields({ fields, values, set }) {
         if (f.type === 'course')
           opts = data.courses
             .filter((x) => x.status === 'Active')
-            .map((x) => [x.id, x.name + ' · ' + x.campus + ' · ' + x.level + ' · ' + x.intake])
+            .map((x) => [
+              x.id,
+              [x.name, x.university, x.campus, x.level, x.intake].filter(Boolean).join(' · '),
+            ])
         if (f.type === 'role') {
           const org = values.org || actor.org
           opts = [

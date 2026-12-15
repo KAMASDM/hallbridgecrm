@@ -414,3 +414,55 @@ test('a final-year master’s applicant supplies interim evidence at admission a
     /final qualification/,
   )
 })
+
+test('stage handovers and replies stay on their application and remain visible to the next employee', async () => {
+  const { act, db, student, admin, data } = fixture()
+  const id = await act('cases', 'create', student)
+  const r = await db.get('cases', id)
+  db.put('cases', { ...r, stage: 'Submitted' })
+  await act(
+    'cases',
+    'assess',
+    { notes: 'Assessment opened', handoff: 'Check the certified translation' },
+    id,
+  )
+  const root = [...data.notes.values()].find((n) => n.reference === id)
+  assert.equal(root.name, 'Check the certified translation')
+  assert.equal(root.stage, 'Assessment')
+  const officer = { ...admin, email: 'second@example.test', grants: ['admissions'] }
+  assert.equal(visible(officer, 'notes', root), true)
+  const reply = await act(
+    'cases',
+    'note',
+    { notes: 'Translation reviewed', parentId: root.id },
+    id,
+    officer,
+  )
+  assert.equal((await db.get('notes', reply)).threadId, root.id)
+  const second = await act('cases', 'create', { ...student, email: 's2@example.test' })
+  await assert.rejects(
+    act('cases', 'note', { notes: 'wrong application', parentId: root.id }, second, officer),
+  )
+  assert.equal(visible({ ...officer, org: 'agency' }, 'notes', root), false)
+  assert.ok(!(await db.get('cases', id)).history.some((e) => e.handoff))
+})
+test('admission estimate counts programme decisions and observes its minimum cohort', async () => {
+  const { offerEstimate } = await import('../functions/lib/admissions.js')
+  const app = { id: 'current', courseId: 'p' }
+  const rows = Array.from({ length: 10 }, (_, i) => ({
+    id: String(i),
+    courseId: 'p',
+    stage: i < 7 ? 'Conditional offer' : 'Rejected',
+    entryProfile: 'meets',
+  }))
+  assert.deepEqual(
+    offerEstimate(
+      app,
+      [...rows, { ...app, stage: 'Rejected' }, { id: 'open', stage: 'Draft', courseId: 'p' }],
+      [],
+      'meets',
+    ),
+    { offers: 7, decisions: 10, percent: 70 },
+  )
+  assert.equal(offerEstimate(app, rows.slice(1), [], 'meets').percent, null)
+})

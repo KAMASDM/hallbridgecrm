@@ -8,7 +8,7 @@
   --muted: #6d5c85;
   --line: #ddd8e4;
   --lavender: #e5d8ff;
-  --serif: 'Instrument Serif', Georgia, serif;
+  --site-font: 'DM Sans Variable', Arial, sans-serif;
 }
 * {
   box-sizing: border-box;
@@ -93,7 +93,7 @@ small {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-family: var(--serif);
+  font-family: var(--site-font);
   font-size: 32px;
   line-height: 0.93;
   letter-spacing: -0.7px;
@@ -349,7 +349,7 @@ nav {
   border-radius: 50%;
 }
 h1 {
-  font: normal clamp(39px, 3.6vw, 61px)/1.06 var(--serif);
+  font: normal clamp(39px, 3.6vw, 61px)/1.06 var(--site-font);
   letter-spacing: -1.3px;
   margin: 9px 0 6px;
   color: #271b38;
@@ -492,7 +492,7 @@ h1 span {
 .cardhead h2,
 .modal h2,
 .pad h2 {
-  font: normal 29px/1.12 var(--serif);
+  font: normal 29px/1.12 var(--site-font);
   letter-spacing: -0.45px;
   margin: 5px 0 0;
 }
@@ -1080,7 +1080,7 @@ dialog::backdrop {
   color: #71568b;
 }
 .authform h2 {
-  font: clamp(45px, 4.4vw, 72px)/1.07 var(--serif);
+  font: clamp(45px, 4.4vw, 72px)/1.07 var(--site-font);
   letter-spacing: -0.04em;
   margin: 12px 0;
 }
@@ -1523,4 +1523,131 @@ dialog::backdrop {
   font-size: 14px;
   font-weight: 650;
   padding: 12px 0;
+}
+
+.shell > aside {
+  background: #f1eafa;
+  color: #3d304d;
+  border-right: 1px solid #e0d5eb;
+}
+.shell > aside .brand {
+  font-size: 26px;
+  font-weight: 650;
+}
+.workspacename,
+.profile {
+  border-color: #ddd2e9;
+}
+.workspacename small,
+.profile small,
+.navgroup h3 {
+  color: #6f607f;
+}
+.navgroup button,
+.profile,
+.wsicon {
+  color: #4e405e;
+}
+.wsicon,
+.navcount {
+  background: #e4d7f2;
+}
+.navgroup button.active,
+.navgroup button:hover,
+.profile:hover {
+  background: #e2d3f3;
+  color: #392949;
+}
+.stat.s0 {
+  background: #eee5fa;
+  border-color: #dfd1ee;
+  color: #443153;
+}
+.s0 .statIcon {
+  background: #dfcfee;
+  color: #5d417b;
+}
+.s0 small {
+  color: #685878;
+}
+.authbrand::after {
+  background: linear-gradient(180deg, #f3e8fded 0%, #f5e8ff70 28%, #f8efff35 45%, #f2e6fbea 86%);
+}
+.authbrand,
+.authbrand h1,
+.authbrand .brand small,
+.authbrand i {
+  color: #3d2f50;
+}
+.authbrand i {
+  font-style: normal;
+  color: #684987;
+}
+.authbrand h1 {
+  font-size: clamp(40px, 5.6vw, 88px);
+  font-weight: 650;
+}
+.authform h2,
+.pagehead h1,
+.cardhead h2 {
+  font-weight: 600;
+}
+.journeyboard {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 14px;
+  align-items: flex-start;
+}
+.journeycol {
+  background: #f5f0fa;
+  border-radius: 12px;
+  padding: 12px;
+  flex: 0 0 238px;
+  min-height: 105px;
+}
+.journeycol h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.journeycol article,
+.thread {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  margin-top: 12px;
+}
+.journeycol article small,
+.journeycol article p,
+.journeypanel p {
+  font-size: 13px;
+  color: #665771;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.journeycol select {
+  max-width: 100%;
+  font-size: 12px;
+}
+.journeypanel {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin: 15px 0;
+}
+.thread {
+  width: 100%;
+}
+.thread .reply {
+  margin: 10px 0 0 12px;
+  padding: 10px;
+  border-left: 2px solid #ddcbed;
+}
+.thread p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

@@ -6,7 +6,7 @@ A React admissions and people-operations workspace for Hallbridge Education’s 
 
 - [Live sign-in](https://hallbridgecrm.web.app/?workspace=live) uses verified email accounts and workspace invitations. The initial administrator is `hallbridgedevelopment@gmail.com`. Select **Activate invitation**, create a password, and verify the address. Use your email and password for subsequent sign-ins.
 - [Sample workspace](https://hallbridgecrm.web.app/?workspace=sample) opens fictional records. Open the profile menu to try a counsellor, assessor or agency administrator. Sample edits and uploads stay in this browser. Use **Open live sign-in** to switch accounts.
-- **Roles & access → Team members** creates membership invitations. With the delivery providers pending, an administrator can give an invited user the live sign-in URL separately. The recipient must verify the invited address. Password resets and verification use Firebase Authentication’s account emails.
+- **Roles & access → Team members** creates membership invitations. New invitations are emailed through the CRM mailbox. The recipient must verify the invited address. Password resets and verification use Firebase Authentication’s account emails.
 
 ## Start locally
 
@@ -58,11 +58,11 @@ Create individual payslips or prepare a monthly payroll run. Attendance pre-fill
 
 ## Communications
 
-Seventeen categories have HTML email templates and WhatsApp text. Preview them under **Communications → Templates**. Editable source copy and escaping are in `functions/lib/catalog.js`. The standalone HTML templates in `templates/email/` use `{{recipient_name}}`, `{{reference}}` and `{{message}}`. Regenerate them with `npm run templates`. Escape replacement values when integrating the standalone files.
+Eighteen CRM categories have HTML email templates and WhatsApp text. Preview them under **Communications → Templates**. Editable source copy and escaping are in `functions/lib/catalog.js`. The standalone HTML templates in `templates/email/` use `{{recipient_name}}`, `{{reference}}` and `{{message}}`. Regenerate them with `npm run templates`. Escape replacement values when integrating the standalone files.
 
 Application milestones prepare drafts. Staff can confirm destinations, choose student or agency recipients, attach evidence, select channels and queue messages. Broadcasts generate individual recipient records. Agency staff can read shared notices and reply in the portal. Incoming messages can be logged and matched by contact. Ambiguous replies stay in the unmatched queue. Failed messages can be corrected and requeued.
 
-**Delivery integration is deferred.** The outbox stores `subject`, `html`, `text`, `channel`, `destination`, category, status, application reference, individual recipient and attachment references. A future server-side worker should claim queued items using the message ID as an idempotency key, use the configured SMTP or WhatsApp provider, and persist provider IDs, timestamps, failures and delivery callbacks. The application currently performs no SMTP or WhatsApp transmissions.
+Newly queued outgoing email is delivered through GoDaddy SMTP by the Firestore email worker. The SMTP password lives in Secret Manager under `CRM_SMTP_PASSWORD`. After a mailbox password change, rotate the secret, redeploy `deliverEmail`, and update the Identity Platform custom SMTP password. Verification and password reset use Firebase’s managed account-email bodies. A recorded SMTP acceptance sets the message to Sent. An ambiguous submission is marked Delivery unconfirmed for review. WhatsApp stays queued. Pending tasks due today or overdue generate a reminder at 09:00 Asia/Kolkata, once per task and assigned recipient per day. Unassigned tasks fall back to the application owner or a workspace administrator.
 
 ## Permissions, retention and recovery
 

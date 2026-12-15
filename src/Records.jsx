@@ -1,3 +1,5 @@
+import { ysjComputerScience } from './universityCourses'
+import { JourneyBoard, AdmissionEstimate, StageThreads, transitionFields } from './Journey'
 import {
   guidance,
   admissionsDocuments,
@@ -72,7 +74,7 @@ const columns = {
   agencies: ['name', 'city', 'contact', 'status'],
   members: ['name', 'email', 'roleId', 'status'],
   roles: ['name', 'org', 'grants'],
-  courses: ['name', 'campus', 'level', 'intake', 'status'],
+  courses: ['name', 'university', 'campus', 'level', 'intake', 'status'],
   messages: ['subject', 'name', 'channel', 'status', 'created'],
   audit: ['name', 'actor', 'reference', 'created'],
   employees: ['name', 'position', 'department', 'status'],
@@ -97,6 +99,7 @@ const descriptions = {
 }
 export function RecordList({ type, initial = '' }) {
   const { data, actor, allowed, create, open, form, command, compose, notify } = useCRM(),
+    [board, setBoard] = useState(false),
     [query, Q] = useState(''),
     [filter, F] = useState(initial),
     [tab, T] = useState('Messages'),
@@ -112,6 +115,8 @@ export function RecordList({ type, initial = '' }) {
           r.employeeName,
           r.email,
           r.course,
+          r.university,
+          r.programmeCode,
           r.subject,
           r.reference,
           r.owner,
@@ -218,6 +223,29 @@ export function RecordList({ type, initial = '' }) {
           <button className="primary" onClick={() => create(type)}>
             <Plus size={17} />
             {type === 'members' ? 'Invite member' : 'New ' + singular[type]}
+          </button>
+        )}
+        {type === 'courses' && allowed('catalogue') && (
+          <button
+            className="secondary"
+            onClick={() =>
+              form({
+                title: 'Add York St John course',
+                kicker: 'University catalogue',
+                fields: forms.courses,
+                initial: {
+                  ...ysjComputerScience,
+                  intake: 'February 2027',
+                  internationalFee: 'GBP 11,800 for February 2027 entry, without placement',
+                },
+                save: async (d) => {
+                  const id = await command('courses', 'create', d)
+                  open('courses', id)
+                },
+              })
+            }
+          >
+            Use YSJ Computer Science MSc
           </button>
         )}
         {type === 'payroll' && hrCan(actor, type) && (
@@ -346,7 +374,17 @@ export function RecordList({ type, initial = '' }) {
             </div>
           )}
           {type === 'cases' ? (
-            <CaseTable rows={rows} />
+            <>
+              <div className="tabs">
+                <button className={!board ? 'on' : ''} onClick={() => setBoard(false)}>
+                  List
+                </button>
+                <button className={board ? 'on' : ''} onClick={() => setBoard(true)}>
+                  Stage board
+                </button>
+              </div>
+              {board ? <JourneyBoard rows={rows} /> : <CaseTable rows={rows} />}
+            </>
           ) : (
             <div className="tablewrap">
               <table>
@@ -500,7 +538,11 @@ export function Record({ type, id, close }) {
   }
   if (type === 'cases' && !r.disposed)
     for (const [op, a] of Object.entries(actions)) {
-      if (allowed(a.right) && (!a.from || a.from.includes(r.stage))) {
+      if (
+        (op !== 'note' || actor.org === internal) &&
+        allowed(a.right) &&
+        (!a.from || a.from.includes(r.stage))
+      ) {
         const ctrl = data.controls.find((x) => x.operation === op),
           fields =
             ctrl?.evidence === 'Required' && !a.fields.some((f) => f.key === 'file')
@@ -510,7 +552,11 @@ export function Record({ type, id, close }) {
         add(label, () =>
           act(
             op,
-            documentFields(fields, r),
+            transitionFields(
+              documentFields(fields, r),
+              actor.org === internal && op !== 'note' && !!a.from,
+              allowed('assign'),
+            ),
             label,
             {
               timezone: 'Asia/Kolkata',
@@ -619,6 +665,23 @@ export function Record({ type, id, close }) {
       status(r.status === 'Active' ? 'Disabled' : 'Active'),
     )
   }
+  if (type === 'courses' && allowed('catalogue'))
+    add('Create another intake', () =>
+      form({
+        title: 'Create another intake',
+        kicker: r.name,
+        fields: forms.courses,
+        initial: { ...r, intake: '', deadline: '', internationalFee: '', lastReviewed: '' },
+        save: async (d) => {
+          const id = await command('courses', 'create', d)
+          open('courses', id)
+        },
+      }),
+    )
+  if (type === 'courses' && allowed('catalogue'))
+    add('Edit programme and intake', () =>
+      act('edit', forms.courses, 'Edit programme and intake', r),
+    )
   if (type === 'courses' && allowed('catalogue'))
     add(r.status === 'Active' ? 'Archive programme' : 'Activate programme', () =>
       status(r.status === 'Active' ? 'Archived' : 'Active'),
@@ -739,7 +802,9 @@ export function Record({ type, id, close }) {
           'Documents',
           'History',
           'Communications',
-          ...(allowed('assess') ? ['Internal notes'] : []),
+          ...(actor.org === internal && allowed('admissions')
+            ? ['Admission estimate', 'Internal notes']
+            : []),
         ]
       : ['Overview']
   return (
@@ -1002,18 +1067,8 @@ export function Record({ type, id, close }) {
           </div>
         )}
         {tab === 'History' && <Timeline items={r.history} dl={dl} />}
-        {tab === 'Internal notes' &&
-          (notes.length ? (
-            notes.map((n) => (
-              <div key={n.id} className="note">
-                <b>{n.actor}</b>
-                <p>{n.name}</p>
-                <small>{date(n.created)}</small>
-              </div>
-            ))
-          ) : (
-            <Empty text="No internal notes yet." />
-          ))}
+        {tab === 'Admission estimate' && <AdmissionEstimate record={r} />}
+        {tab === 'Internal notes' && <StageThreads record={r} notes={notes} />}
         {tab === 'Communications' &&
           (linked.length ? (
             linked.map((m) => (
@@ -1214,7 +1269,8 @@ export function Composer({ type, record, close }) {
             }
           </p>
           <p className="notice">
-            Messages stay queued until SMTP and WhatsApp delivery are connected.
+            Queued email is delivered by SMTP. WhatsApp messages stay in the outbox until a WhatsApp
+            provider is connected.
           </p>
           {error && <p className="error">{error}</p>}
         </div>

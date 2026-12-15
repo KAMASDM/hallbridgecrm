@@ -137,6 +137,10 @@ export const stages = [
   'Enrolled',
 ]
 export const categories = {
+  reminder: [
+    'Pending task reminder',
+    'A task assigned to your team needs attention. Open the work queue to review it.',
+  ],
   report: ['Scheduled report', 'Your Hallbridge management report is available below.'],
   acknowledgement: [
     'Application received',
@@ -168,7 +172,7 @@ export const categories = {
   appreciation: ['Agency appreciation', 'Thank you for your contribution to student recruitment.'],
   invitation: [
     'Workspace invitation',
-    'Your Hallbridge workspace invitation is ready. Please sign in using the invited email address.',
+    'Your Hallbridge workspace invitation is ready. Open the CRM and select Activate invitation using this email address.',
   ],
   decision: [
     'Assessment decision',
@@ -183,6 +187,9 @@ export const esc = (s) =>
   )
 export function renderMessage(category, name, reference, detail = '') {
   const [subject, body] = categories[category]
+  const portal = ['invitation', 'reminder'].includes(category)
+    ? 'https://hallbridgecrm.web.app/?workspace=live' + (category === 'reminder' ? '#tasks' : '')
+    : ''
   const lines = [
     'Hello ' + name + ',',
     body,
@@ -192,14 +199,19 @@ export function renderMessage(category, name, reference, detail = '') {
   ].filter(Boolean)
   return {
     subject: subject + (reference ? ' · ' + reference : ''),
-    text: lines.join('\n\n'),
+    text: [...lines, portal].filter(Boolean).join('\n\n'),
     html:
-      '<!doctype html><html lang="en"><body style="background:#f2f5f1;font:16px Arial;color:#183b32;padding:24px"><table role="presentation" style="max-width:580px;background:white;margin:auto;width:100%;border-collapse:collapse"><tr><td style="padding:24px;background:#123e36;color:white;font-size:20px">Hallbridge Education</td></tr><tr><td style="padding:28px"><h1 style="font-size:24px">' +
+      '<!doctype html><html lang="en"><body style="background:#f6f2fb;font:16px Arial;color:#41394d;padding:24px"><table role="presentation" style="max-width:580px;background:white;margin:auto;width:100%;border-collapse:collapse"><tr><td style="padding:24px;background:#ede4fa;color:#493562;font-size:20px">Hallbridge Education</td></tr><tr><td style="padding:28px"><h1 style="font-size:24px">' +
       esc(subject) +
       '</h1>' +
       lines
         .map((l) => '<p style="line-height:1.6">' + esc(l).replaceAll('\n', '<br>') + '</p>')
         .join('') +
+      (portal
+        ? '<p><a href="' +
+          portal +
+          '" style="color:#63419a;font-weight:bold">Open Hallbridge CRM</a></p>'
+        : '') +
       '</td></tr></table></body></html>',
   }
 }
@@ -417,7 +429,7 @@ export const actions = {
   },
   note: {
     label: 'Add internal note',
-    right: 'assess',
+    right: 'admissions',
     fields: [f('notes', 'Internal note', 'textarea')],
   },
   review: {

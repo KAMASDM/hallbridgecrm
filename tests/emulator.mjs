@@ -161,6 +161,22 @@ assert.equal(await (await fetch(link)).text(), 'student evidence')
 await fs.doc('hb_agencies/north').update({ status: 'Blocked' })
 assert.equal((await fetch(link)).status, 403)
 assert.match((await invoke(north, { op: 'list', type: 'cases' })).error.message, /suspended/)
+const { dailyTaskReminders } = await import('../functions/mail.js')
+const dueRef = fs.doc('hb_tasks/reminder-test')
+await dueRef.set({
+  id: 'reminder-test',
+  name: 'Confirm handover',
+  org: 'hallbridge',
+  owner: 'staff@example.test',
+  due: '2020-01-01',
+  updated: stamp,
+  status: 'To do',
+})
+await dailyTaskReminders.run({})
+await dailyTaskReminders.run({})
+const reminders = await fs.collection('hb_messages').where('taskId', '==', 'reminder-test').get()
+assert.equal(reminders.size, 1)
+assert.equal(reminders.docs[0].data().destination, 'staff@example.test')
 console.log(
   'Passed Firebase integration: authentication, password-only administrator access, rules, tenant isolation, retry safety, evidence upload, submission, outbox, blocked session.',
 )

@@ -23,7 +23,6 @@ import {
   ArrowUpRight,
 } from 'lucide-react'
 import '@fontsource-variable/dm-sans'
-import '@fontsource/instrument-serif/400.css'
 import './style.css'
 import { auth, load, run, demoMode, demoUser, mode } from './service'
 import { baseRoles, internal, field } from '../functions/lib/catalog'
@@ -249,6 +248,7 @@ function App() {
       fields,
       initial: {
         org: actor.org,
+        ...(type === 'courses' ? { university: 'York St John University' } : {}),
         owner: actor.email,
         preference: 'Email and WhatsApp',
         date: new Date().toISOString().slice(0, 10),
