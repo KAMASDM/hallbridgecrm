@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { categories, renderMessage } from '../functions/lib/catalog.js'
+import { categories, renderMessage, renderVerificationEmail } from '../functions/lib/catalog.js'
 const dir = new URL('../templates/email/', import.meta.url)
 mkdirSync(dir, { recursive: true })
 for (const category of Object.keys(categories)) {
@@ -9,3 +9,7 @@ for (const category of Object.keys(categories)) {
     msg.html.replaceAll('%7B%7Breference%7D%7D', '{{reference_urlencoded}}') + '\n',
   )
 }
+writeFileSync(
+  new URL('verify-email.html', dir),
+  renderVerificationEmail('{{recipient_name}}', '{{workspace}}', '%LINK%').html + '\n',
+)

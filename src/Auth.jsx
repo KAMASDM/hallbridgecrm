@@ -6,7 +6,8 @@ import {
   sendPasswordResetEmail,
   signOut,
 } from 'firebase/auth'
-import { auth, mode } from './service'
+import { httpsCallable } from 'firebase/functions'
+import { auth, fn, mode } from './service'
 export function Brand() {
   return (
     <div className="brand">
@@ -41,8 +42,9 @@ export default function Auth({ failure = '', reload }) {
     sessionStorage.setItem('hb-verification-after', String(next))
     setClock(Date.now())
     setResendAfter(next)
-    await sendEmailVerification(user)
-    M('Open the verification email, then select Check verification here.')
+    if (import.meta.env.VITE_EMULATORS === 'true') await sendEmailVerification(user)
+    else await httpsCallable(fn, 'sendMemberVerification')()
+    M('Open “Verify your Hallbridge email”, then select Check verification here.')
   }
   async function handleError(err) {
     if (

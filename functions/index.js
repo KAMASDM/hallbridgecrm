@@ -366,4 +366,4 @@ export const housekeeping = onSchedule(
   },
 )
 
-export { sendQueuedEmail, dailyTaskReminders } from './mail.js'
+export { sendMemberVerification, sendQueuedEmail, dailyTaskReminders } from './mail.js'

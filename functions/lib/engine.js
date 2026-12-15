@@ -382,8 +382,8 @@ export async function command(db, a, c, now, id, approved = false) {
       result = make(type, { ...d, org: targetOrg })
     } else if (type === 'members') {
       const targetOrg = org === internal && input.org ? input.org : org
-      if (targetOrg !== internal)
-        must((await db.get('agencies', targetOrg))?.status === 'Active', 'Approve the agency first')
+      const agency = targetOrg === internal ? null : await db.get('agencies', targetOrg)
+      if (targetOrg !== internal) must(agency?.status === 'Active', 'Approve the agency first')
       const role =
           (await db.get('roles', d.roleId)) ||
           (await db.get('roles', 'builtin_' + targetOrg + '_' + d.roleId)),
@@ -407,7 +407,15 @@ export async function command(db, a, c, now, id, approved = false) {
         channel: 'Email',
         category: 'invitation',
         reference: '',
-        ...renderMessage('invitation', d.name, ''),
+        ...renderMessage(
+          'invitation',
+          d.name,
+          '',
+          'Workspace: ' +
+            (agency?.name || (agency ? 'Partner agency' : 'Hallbridge')) +
+            '\nRole: ' +
+            (role?.name || base[1]),
+        ),
         status: 'Queued',
         actor,
         direction: 'Outgoing',

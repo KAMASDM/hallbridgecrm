@@ -4,12 +4,87 @@ import { getStorage } from 'firebase-admin/storage'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { defineSecret } from 'firebase-functions/params'
 import { createHash } from 'node:crypto'
-import { renderMessage } from './lib/catalog.js'
+import { getAuth } from 'firebase-admin/auth'
+import { onCall, HttpsError } from 'firebase-functions/v2/https'
+import { renderMessage, renderVerificationEmail } from './lib/catalog.js'
 const password = defineSecret('CRM_SMTP_PASSWORD'),
   mailbox = 'connect@hallbridgecrm.com'
 const coll = (t) => getFirestore().collection('hb_' + t)
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 const address = (v) => typeof v === 'string' && /^[^\s,@;<>:]+@[^\s,@;<>:]+\.[^\s,@;<>:]+$/.test(v)
+function transport() {
+  return nodemailer.createTransport({
+    host: 'smtpout.secureserver.net',
+    port: 465,
+    secure: true,
+    auth: { user: mailbox, pass: password.value() },
+    connectionTimeout: 15000,
+    socketTimeout: 35000,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  })
+}
+export const sendMemberVerification = onCall(
+  { region: 'asia-south1', secrets: [password], timeoutSeconds: 60 },
+  async ({ auth }) => {
+    if (!auth) throw new HttpsError('unauthenticated', 'Sign in to verify your invited address.')
+    if (process.env.FUNCTIONS_EMULATOR === 'true')
+      throw new HttpsError('unavailable', 'Use the Auth emulator verification link.')
+    const user = await getAuth().getUser(auth.uid)
+    const email = user.email?.toLowerCase()
+    if (!email || email !== auth.token.email?.toLowerCase() || user.disabled || email.includes('/'))
+      throw new HttpsError('permission-denied', 'Please sign in with your invited email.')
+    if (user.emailVerified) return { verified: true }
+    const limit = coll('verificationLimits').doc(createHash('sha256').update(email).digest('hex'))
+    const profile = await getFirestore().runTransaction(async (tx) => {
+      const member = (await tx.get(coll('members').doc(email))).data()
+      if (member?.status !== 'Active')
+        throw new HttpsError(
+          'permission-denied',
+          'Ask your administrator to invite this email address.',
+        )
+      let workspace = 'Hallbridge'
+      if (member.org !== 'hallbridge') {
+        const agency = (await tx.get(coll('agencies').doc(member.org))).data()
+        if (agency?.status !== 'Active')
+          throw new HttpsError(
+            'permission-denied',
+            'Contact your agency administrator about workspace access.',
+          )
+        workspace = agency.name
+      }
+      const now = Date.now()
+      const times = ((await tx.get(limit)).data()?.times || []).filter((t) => t > now - 3600000)
+      if (times.some((t) => t > now - 60000) || times.length >= 5)
+        throw new HttpsError(
+          'resource-exhausted',
+          'Check your inbox for the latest verification email. Please wait before requesting another.',
+        )
+      tx.set(limit, { times: [...times, now] })
+      return { name: member.name, workspace }
+    })
+    const smtp = transport()
+    try {
+      const link = await getAuth().generateEmailVerificationLink(user.email, {
+        url: 'https://hallbridgecrm.web.app/?workspace=live',
+      })
+      const message = renderVerificationEmail(profile.name, profile.workspace, link)
+      await smtp.sendMail({
+        ...message,
+        from: { name: 'Hallbridge Education', address: mailbox },
+        to: { address: user.email },
+      })
+      return { sent: true }
+    } catch {
+      throw new HttpsError(
+        'unavailable',
+        'The verification email could not be sent. Please try again in a minute.',
+      )
+    } finally {
+      smtp.close()
+    }
+  },
+)
 export const sendQueuedEmail = onSchedule(
   { region: 'asia-south1', schedule: 'every 1 minutes', timeoutSeconds: 300, secrets: [password] },
   async () => {
@@ -86,16 +161,7 @@ async function deliver(after) {
     return ok ? m : null
   })
   if (!message) return
-  const smtp = nodemailer.createTransport({
-    host: 'smtpout.secureserver.net',
-    port: 465,
-    secure: true,
-    auth: { user: mailbox, pass: password.value() },
-    connectionTimeout: 15000,
-    socketTimeout: 35000,
-    disableFileAccess: true,
-    disableUrlAccess: true,
-  })
+  const smtp = transport()
   let result,
     submitting = false
   try {

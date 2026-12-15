@@ -6,7 +6,7 @@ A React admissions and people-operations workspace for Hallbridge Education’s 
 
 - [Live sign-in](https://hallbridgecrm.web.app/?workspace=live) uses verified email accounts and workspace invitations. The initial administrator is `hallbridgedevelopment@gmail.com`. Select **Activate invitation**, create a password, and verify the address. Use your email and password for subsequent sign-ins.
 - [Sample workspace](https://hallbridgecrm.web.app/?workspace=sample) opens fictional records. Open the profile menu to try a counsellor, assessor or agency administrator. Sample edits and uploads stay in this browser. Use **Open live sign-in** to switch accounts.
-- **Roles & access → Team members** creates membership invitations. New invitations are emailed through the CRM mailbox. The recipient must verify the invited address. Password resets and verification use Firebase Authentication’s account emails.
+- **Roles & access → Team members** creates membership invitations. New invitations are emailed through the CRM mailbox. The recipient must verify the invited address. New employees receive a second branded email with a Firebase verification link through Hallbridge SMTP. Password resets use Firebase Authentication’s account email.
 
 ## Start locally
 
@@ -62,7 +62,7 @@ Eighteen CRM categories have HTML email templates and WhatsApp text. Preview the
 
 Application milestones prepare drafts. Staff can confirm destinations, choose student or agency recipients, attach evidence, select channels and queue messages. Broadcasts generate individual recipient records. Agency staff can read shared notices and reply in the portal. Incoming messages can be logged and matched by contact. Ambiguous replies stay in the unmatched queue. Failed messages can be corrected and requeued.
 
-Newly queued outgoing email is delivered through GoDaddy SMTP by the scheduled outbox worker (once per minute). The SMTP password lives in Secret Manager under `CRM_SMTP_PASSWORD`. After a mailbox password change, rotate the secret, redeploy `sendQueuedEmail`, and update the Identity Platform custom SMTP password. Verification and password reset use Firebase’s managed account-email bodies. A recorded SMTP acceptance sets the message to Sent. An ambiguous submission is marked Delivery unconfirmed for review. WhatsApp stays queued. Pending tasks due today or overdue generate a reminder at 09:00 Asia/Kolkata, once per task and assigned recipient per day. Unassigned tasks fall back to the application owner or a workspace administrator.
+Newly queued outgoing email is delivered through GoDaddy SMTP by the scheduled outbox worker (once per minute). The SMTP password lives in Secret Manager under `CRM_SMTP_PASSWORD`. After a mailbox password change, rotate the secret, redeploy `sendQueuedEmail` and `sendMemberVerification`, and update the Identity Platform custom SMTP password. The signed-in invitee requests verification for their own active membership. The verification function sends the Firebase action link directly through SMTP. Password resets use Firebase’s managed account email. A recorded SMTP acceptance sets the message to Sent. An ambiguous submission is marked Delivery unconfirmed for review. WhatsApp stays queued. Pending tasks due today or overdue generate a reminder at 09:00 Asia/Kolkata, once per task and assigned recipient per day. Unassigned tasks fall back to the application owner or a workspace administrator.
 
 ## Permissions, retention and recovery
 

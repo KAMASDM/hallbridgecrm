@@ -2,7 +2,7 @@ import { requiredDocs } from '../functions/lib/documents'
 import { attendanceDays } from '../functions/lib/people.js'
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { X, ChevronRight, Inbox, ArrowUpRight } from 'lucide-react'
-import { baseRoles, internal, rights, agencyRights } from '../functions/lib/catalog'
+import { internal, rights, agencyRights } from '../functions/lib/catalog'
 import { upload } from './service'
 export const C = createContext(null),
   useCRM = () => useContext(C)
@@ -113,6 +113,10 @@ export function Fields({ fields, values, set }) {
   const change = (k, v) =>
     set((old) => {
       const next = { ...old, [k]: v }
+      if (k === 'org' && v !== old.org) {
+        delete next.roleId
+        delete next.grants
+      }
       if (
         fields.some((f) => f.key === 'paidDays') &&
         ['employee', 'month'].includes(k) &&
@@ -144,16 +148,9 @@ export function Fields({ fields, values, set }) {
             ])
         if (f.type === 'role') {
           const org = values.org || actor.org
-          opts = [
-            ...baseRoles
-              .filter(
-                ([k, , g]) =>
-                  ['partner', 'agent'].includes(k) === (org !== internal) &&
-                  g.every((p) => actor.grants.includes(p)),
-              )
-              .map(([k, n]) => [k, n]),
-            ...data.roles.filter((r) => r.org === org && !r.preset).map((r) => [r.id, r.name]),
-          ]
+          opts = data.roles
+            .filter((r) => r.org === org && r.grants.every((p) => actor.grants.includes(p)))
+            .map((r) => [r.preset || r.id, r.name])
         }
         if (f.type === 'staff')
           opts = data.members

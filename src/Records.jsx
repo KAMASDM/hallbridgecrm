@@ -29,6 +29,7 @@ import {
   field,
   categories,
   renderMessage,
+  renderVerificationEmail,
   internal,
   rights,
 } from '../functions/lib/catalog'
@@ -108,6 +109,17 @@ export function RecordList({ type, initial = '' }) {
     [facets, FAC] = useState({}),
     [template, K] = useState('acknowledgement'),
     [payRun, PR] = useState(false)
+  const preview =
+    type === 'messages' &&
+    tab === 'Templates' &&
+    (template === 'verifyEmail'
+      ? renderVerificationEmail('Alex', 'Example agency', '#preview')
+      : renderMessage(
+          template,
+          template === 'invitation' ? 'Alex' : 'Student',
+          template === 'invitation' ? '' : 'HB-XXXXX',
+          template === 'invitation' ? 'Workspace: Example agency\nRole: Agency adviser' : '',
+        ))
   const raw = data[type] || [],
     rows = raw
       .filter((r) => {
@@ -304,11 +316,36 @@ export function RecordList({ type, initial = '' }) {
           )}
         </div>
       )}
+      {type === 'members' && (
+        <details className="card pad">
+          <summary>How to invite a colleague</summary>
+          <ol>
+            <li>
+              {actor.org === internal
+                ? 'Select Invite member, then choose Hallbridge or an active partner agency. For a new agency, invite its first Agency administrator here.'
+                : 'Select Invite member. Your agency is selected automatically.'}
+            </li>
+            <li>
+              Enter their name and individual work email, choose a role, then create the invitation.
+              To define a custom role first, open Roles and select New role.
+            </li>
+            <li>
+              Your colleague opens Activate my invitation, chooses a password, then opens Verify my
+              email address in the second email. They can return here and select Check verification.
+            </li>
+          </ol>
+          <p>
+            Agency colleagues share their agency’s applications according to their role permissions.
+            Each agency has a separate workspace.
+          </p>
+        </details>
+      )}
       {type === 'messages' && tab === 'Templates' ? (
         <section className="card">
           <div className="cardhead">
             <h2>Communication templates</h2>
             <select value={template} onChange={(e) => K(e.target.value)}>
+              <option value="verifyEmail">Verify your Hallbridge email</option>
               {Object.entries(categories).map(([k, [s]]) => (
                 <option key={k} value={k}>
                   {s}
@@ -320,11 +357,13 @@ export function RecordList({ type, initial = '' }) {
             className="preview"
             title="HTML email template"
             sandbox=""
-            srcDoc={renderMessage(template, 'Student', 'HB-XXXXX').html}
+            srcDoc={preview.html}
           />
           <div className="pad">
-            <h3>WhatsApp message</h3>
-            <p className="pre">{renderMessage(template, 'Student', 'HB-XXXXX').text}</p>
+            <h3>
+              {template === 'verifyEmail' ? 'Plain-text verification email' : 'WhatsApp message'}
+            </h3>
+            <p className="pre">{preview.text}</p>
           </div>
         </section>
       ) : (

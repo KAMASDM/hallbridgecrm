@@ -172,7 +172,7 @@ export const categories = {
   appreciation: ['Agency appreciation', 'Thank you for your contribution to student recruitment.'],
   invitation: [
     'Workspace invitation',
-    'Your Hallbridge workspace invitation is ready. Open the CRM and select Activate invitation using this email address.',
+    'Use the button below to activate your invitation. Enter this email address, choose a password, then check your inbox for your verification link. If you already have a Hallbridge account, select Sign in.',
   ],
   decision: [
     'Assessment decision',
@@ -218,6 +218,24 @@ export function renderMessage(category, name, reference, detail = '') {
   const paragraphs = [greeting, body, detail, reference ? 'Reference: ' + reference : ''].filter(
     Boolean,
   )
+  return emailLayout(subject, title, paragraphs, label, url)
+}
+export function renderVerificationEmail(name, workspace, url) {
+  const title = 'Verify your Hallbridge email'
+  return emailLayout(
+    title,
+    title,
+    [
+      'Hello ' + name + ',',
+      'Confirm this email address to finish activating your account for ' + workspace + '.',
+      'After verifying, return to the CRM and select Check verification. On another device, sign in with your email and password.',
+      'If you did not request access, you can ignore this email.',
+    ],
+    'Verify my email address',
+    url,
+  )
+}
+function emailLayout(subject, title, paragraphs, label, url) {
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
 <body style="margin:0;background:#f6f2fb;color:#41394d;font:16px/1.6 Arial,sans-serif">

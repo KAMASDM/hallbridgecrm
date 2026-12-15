@@ -161,6 +161,13 @@ test('agency role delegation, suspension, scope and internal note isolation', as
     null,
     a,
   )
+  const reviewer = await identity(db, 'reviewer@example.test')
+  assert.equal(visible(reviewer, 'cases', await db.get('cases', id)), true)
+  db.put('agencies', { id: 'south', status: 'Active' })
+  db.put('members', { ...a, id: 'south@example.test', email: 'south@example.test', org: 'south' })
+  const separate = await identity(db, 'south@example.test')
+  assert.equal(visible(separate, 'cases', await db.get('cases', id)), false)
+  assert.equal(visible(separate, 'members', await db.get('members', reviewer.email)), false)
   await act('cases', 'note', { notes: 'Internal only' }, id)
   assert.equal(visible(a, 'notes', (await db.find('notes', 'reference', id))[0]), false)
   await act('agencies', 'status', { status: 'Blocked', reason: 'Suspended' }, 'north')
