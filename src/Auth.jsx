@@ -93,24 +93,34 @@ export default function Auth({ failure = '', reload }) {
   return (
     <main className="auth">
       <div className="authbrand">
+        <img
+          className="authphoto"
+          src="/images/graduation.jpg"
+          alt="Graduates throwing their caps into the sky"
+          fetchPriority="high"
+        />
         <Brand />
-        <div>
-          <div className="eyebrow">Hallbridge Education</div>
-          <h1>
-            Admissions
-            <br />
-            <i>workspace.</i>
-          </h1>
-          <p>York St John University · India</p>
-        </div>
-        <small>Recruitment & admissions</small>
+        <h1>
+          A world of
+          <br />
+          <i>possibility.</i>
+        </h1>
       </div>
       <section>
         <div className="authform">
-          <div className="eyebrow">Workspace access</div>
+          <div className="eyebrow">Admissions workspace</div>
           <h2>
-            {auth.currentUser ? (verifying ? 'Verify your email' : 'Continue to Hallbridge') : tab}
+            {auth.currentUser
+              ? verifying
+                ? 'Verify your email'
+                : 'Continue to Hallbridge'
+              : tab === 'Sign in'
+                ? 'Welcome back.'
+                : tab}
           </h2>
+          {!auth.currentUser && tab === 'Sign in' && (
+            <p>Sign in to manage your students’ study abroad applications.</p>
+          )}
           {verifying && (
             <p>Open the verification link sent to {auth.currentUser.email}, then return here.</p>
           )}

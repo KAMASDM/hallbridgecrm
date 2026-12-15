@@ -91,3 +91,9 @@ firebase deploy --project hallbridgecrm --only hosting,functions,firestore:rules
 ```
 
 The production catalogue starts empty. Enter the YSJ-approved programme/intake combinations, document requirements, signatories, offer wording and stage controls before real applications are submitted. University submission can be recorded by external reference and date. A direct YSJ systems integration requires an agreed interface.
+
+### Automatic Hosting releases
+
+Pushes to `main` run the GitHub Actions Hosting workflow. It runs the tests, builds with the site's public Firebase web configuration, and deploys `dist` to the live site. The workflow authenticates through Google Workload Identity Federation. Functions and Firebase rules use the separate deployment commands above.
+
+The sign-in photograph is by [Pixabay on Pexels](https://www.pexels.com/photo/people-throwing-graduation-caps-267885/).

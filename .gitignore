@@ -40,3 +40,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Temporary Google Actions credential files
+gha-creds-*.json
