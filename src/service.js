@@ -140,7 +140,8 @@ function localFiles() {
 }
 const stagedFiles = new WeakMap()
 export async function upload(file) {
-  if (file.size > 8388608 || !file.size) throw Error('Choose a file between 1 byte and 8 MB.')
+  if (file.size > 8388608 || !file.size)
+    throw Error(file.name + ' must be between 1 byte and 8 MB.')
   if (demoMode()) {
     const db = await localFiles(),
       path = crypto.randomUUID()
@@ -159,7 +160,7 @@ export async function upload(file) {
   const data = await new Promise((res, rej) => {
     const r = new FileReader()
     r.onload = () => res(r.result.split(',')[1])
-    r.onerror = rej
+    r.onerror = () => rej(new Error('Could not read ' + file.name + '. Choose the file again.'))
     r.readAsDataURL(file)
   })
   const stored = await call({ op: 'uploadFile', base64: data, name: file.name })

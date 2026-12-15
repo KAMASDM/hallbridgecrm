@@ -1,3 +1,4 @@
+import { nextStep, afterAction } from './nextStep'
 import { studentHistory } from './studentHistory'
 import CourseImport from './CourseImport'
 import { ysjComputerScience } from './universityCourses'
@@ -513,6 +514,13 @@ export function Record({ type, id, close }) {
       fields,
       initial,
       submit,
+      nextHint:
+        type === 'cases' && actions[op]
+          ? (v) =>
+              data.controls.some((c) => c.operation === op && c.secondReview === 'Required')
+                ? 'A different authorised officer reviews the request before the stage changes.'
+                : afterAction(op, r, v)
+          : undefined,
       save: (d) => command(type, op, d, r),
     })
   const status = (s, fields = []) => act('status', fields, s, { status: s }, s)
@@ -521,6 +529,7 @@ export function Record({ type, id, close }) {
       {label}
     </button>
   )
+  const operations = new Map()
   const choices = []
   function add(label, fn) {
     choices.push(btn(label, fn))
@@ -599,7 +608,7 @@ export function Record({ type, id, close }) {
               ? [...a.fields, f('file', 'Supporting evidence', 'file')]
               : a.fields,
           label = ctrl?.secondReview === 'Required' ? 'Request approval · ' + a.label : a.label
-        add(label, () =>
+        const perform = () =>
           act(
             op,
             transitionFields(
@@ -614,8 +623,9 @@ export function Record({ type, id, close }) {
               visaCircumstances: r.visaCircumstances || [],
             },
             label,
-          ),
-        )
+          )
+        operations.set(op, perform)
+        add(label, perform)
       }
     }
   if (type === 'leads' && !r.caseId && r.status !== 'Closed') {
@@ -752,6 +762,14 @@ export function Record({ type, id, close }) {
   if (type === 'tasks')
     for (const s of ['To do', 'In progress', 'Done'].filter((x) => x !== r.status))
       add(s, () => status(s))
+  if (
+    type === 'messages' &&
+    actor.org === internal &&
+    allowed('access') &&
+    r.channel === 'Portal' &&
+    r.status === 'Published'
+  )
+    add('Archive notice', () => act('archiveNotice', [], 'Archive notice'))
   if (type === 'messages' && actor.org !== internal && r.shared) {
     if (!(r.readBy || []).includes(actor.email))
       add('Mark as read', () => act('read', [], 'Mark as read'))
@@ -865,6 +883,7 @@ export function Record({ type, id, close }) {
         ]
       : ['Overview']
   const isStudent = type === 'cases'
+  const suggested = isStudent ? nextStep(r) : null
   const Frame = isStudent ? StudentFrame : Modal
   const applications = isStudent
     ? data.cases.filter((c) => c.id === id || (r.studentId && c.studentId === r.studentId))
@@ -914,6 +933,26 @@ export function Record({ type, id, close }) {
           <>
             {type === 'cases' ? (
               <>
+                {!r.disposed && (
+                  <section className="journeycoach">
+                    <small>
+                      {suggested.number ? 'Journey step ' + suggested.number : 'Journey outcome'} ·{' '}
+                      {r.stage}
+                    </small>
+                    <p>{suggested.text}</p>
+                    {suggested.op === 'documents' ? (
+                      btn('Open checklist', () => T('Documents'))
+                    ) : operations.has(suggested.op) ? (
+                      btn('Continue this step', operations.get(suggested.op))
+                    ) : !suggested.op ? (
+                      btn('View outcome history', () => T('History'))
+                    ) : (
+                      <small>
+                        Next action belongs to a colleague with the relevant permission.
+                      </small>
+                    )}
+                  </section>
+                )}
                 <div className="casebanner">
                   <GraduationIcon />
                   <div>
@@ -1001,6 +1040,17 @@ export function Record({ type, id, close }) {
                 {x.label}
               </label>
             ))}
+            {type === 'messages' &&
+              data.messages
+                .filter((m) => m.parent === id)
+                .map((m) => (
+                  <button className="listline" key={m.id} onClick={() => open('messages', m.id)}>
+                    <span>
+                      {m.actor}
+                      <small>{m.text}</small>
+                    </span>
+                  </button>
+                ))}
             {type === 'messages' && r.html && (
               <iframe className="preview" title="Email content" sandbox="" srcDoc={r.html} />
             )}
@@ -1120,6 +1170,9 @@ export function Record({ type, id, close }) {
               ) : null,
             )}
             <h3>University and visa correspondence</h3>
+            {allowed('progress') &&
+              operations.has('visaChecklist') &&
+              btn('Set visa document requirements', operations.get('visaChecklist'))}
             {r.history
               .filter((e) =>
                 [

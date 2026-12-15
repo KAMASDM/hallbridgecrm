@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import {
   CircleUserRound,
+  BookOpenCheck,
   House,
   GraduationCap,
   SquareCheck,
@@ -37,6 +38,7 @@ import { C, Avatar, Empty, Modal, FormDialog } from './ui'
 import Auth, { Brand } from './Auth'
 import { InstallApp } from './InstallApp'
 import { Dashboard } from './Dashboard'
+import { Guidance } from './Guidance'
 import Reports from './Reports'
 import { RecordList, Record, Composer, singular } from './Records'
 const groups = [
@@ -101,6 +103,7 @@ function App() {
     [menu, M] = useState(false),
     [utility, J] = useState(''),
     [q, Q] = useState(''),
+    [guide, setGuide] = useState(false),
     [toast, N] = useState('')
   const epoch = useRef(0)
   const refresh = useCallback(async () => {
@@ -263,6 +266,17 @@ function App() {
               [internal, 'Hallbridge'],
               ...data.agencies.filter((g) => g.status === 'Active').map((g) => [g.id, g.name]),
             ]),
+            ...(type === 'roles'
+              ? [
+                  field(
+                    'alsoInternal',
+                    'Also create this role in Hallbridge',
+                    'select',
+                    ['No', 'Yes'],
+                    false,
+                  ),
+                ]
+              : []),
             ...forms[type],
           ]
         : forms[type]
@@ -270,6 +284,14 @@ function App() {
       title: (type === 'members' ? 'Invite ' : 'New ') + singular[type],
       kicker: titles[type],
       fields,
+      nextHint:
+        type === 'cases'
+          ? 'After saving, open Documents on the student dashboard and complete the admission checklist.'
+          : type === 'roles'
+            ? 'After saving, assign this role in Team members.'
+            : type === 'members'
+              ? 'The invitee will receive an activation email and then verify their address.'
+              : undefined,
       initial: {
         org: actor.org,
         ...(type === 'courses' ? { university: 'York St John University' } : {}),
@@ -366,6 +388,17 @@ function App() {
             </div>
             <div className="toptools">
               <button
+                className="icon"
+                title="My role guide"
+                aria-label="My role guide"
+                onClick={() => {
+                  setGuide((v) => !v)
+                  window.scrollTo(0, 0)
+                }}
+              >
+                <BookOpenCheck size={19} />
+              </button>
+              <button
                 className="searchlaunch"
                 onClick={() => {
                   J('Search')
@@ -389,6 +422,17 @@ function App() {
             </div>
           </header>
           <div className="content">
+            <Guidance
+              key={actor.email + actor.roleId}
+              actor={actor}
+              role={role}
+              groups={activeGroups}
+              page={page}
+              nav={nav}
+              openGuide={guide}
+              setOpenGuide={setGuide}
+              blocked={!!(utility || menu || spec || record || composeDialog)}
+            />
             <InstallApp suggest />
             {tablist.length > 0 && (
               <div className="tabs areaTabs">

@@ -31,7 +31,7 @@ try {
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await p.getByText('Entry review · Meets published requirements').waitFor()
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  await p.getByRole('button', { name: 'Close dialog', exact: true }).click()
+  await p.getByRole('button', { name: '← Applications', exact: true }).click()
   await p.getByRole('button', { name: 'Open navigation' }).click()
   await p.locator('nav').getByRole('button', { name: 'Course master', exact: true }).click()
   await p.getByRole('button', { name: 'New programme', exact: true }).waitFor()

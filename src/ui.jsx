@@ -115,6 +115,7 @@ export function Fields({ fields, values, set }) {
     set((old) => {
       const next = { ...old, [k]: v }
       if (k === 'org' && v !== old.org) {
+        delete next.alsoInternal
         delete next.roleId
         delete next.grants
       }
@@ -139,6 +140,7 @@ export function Fields({ fields, values, set }) {
   return (
     <div className="fields">
       {fields.map((f) => {
+        if (f.key === 'alsoInternal' && (!values.org || values.org === internal)) return null
         let opts = f.options
         if (f.type === 'course')
           opts = data.courses
@@ -164,7 +166,12 @@ export function Fields({ fields, values, set }) {
               ? Object.keys(rights).filter(
                   (k) =>
                     actor.grants.includes(k) &&
-                    ((values.org || actor.org) === internal || agencyRights.includes(k)),
+                    ((values.org || actor.org) === internal ||
+                      (agencyRights.includes(k) &&
+                        (
+                          data.agencies.find((g) => g.id === (values.org || actor.org))
+                            ?.allowedRights || agencyRights
+                        ).includes(k))),
                 )
               : opts
           return (
@@ -286,9 +293,26 @@ export function FormDialog({ spec, close }) {
   }
   return (
     <Modal title={spec.title} kicker={spec.kicker} close={() => !busy && close()}>
-      <form onSubmit={submit}>
+      <form
+        onSubmit={submit}
+        onInvalidCapture={(e) => {
+          const field = e.currentTarget.querySelector(':invalid')
+          if (field !== e.target) return
+          const label =
+            field.getAttribute('aria-label') ||
+            field.labels?.[0]?.childNodes[0]?.textContent ||
+            'Field'
+          error(label + ' — ' + field.validationMessage)
+        }}
+      >
         <Fields fields={spec.fields} values={v} set={set} />
         {spec.preview?.(v)}
+        {spec.nextHint && (
+          <div className="nextpreview">
+            <strong>Coming next</strong>
+            <p>{typeof spec.nextHint === 'function' ? spec.nextHint(v) : spec.nextHint}</p>
+          </div>
+        )}
         {err && (
           <p className="error" role="alert">
             {err}

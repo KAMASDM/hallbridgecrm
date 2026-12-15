@@ -487,3 +487,44 @@ test('every CRM template has an actionable button and the same destination in pl
     } else assert.equal(url.origin, 'https://hallbridgecrm.web.app')
   }
 })
+
+test('an internal and agency role can be created together within the agency ceiling', async () => {
+  const { db, act } = fixture()
+  db.put('agencies', { id: 'north', status: 'Active', allowedRights: ['admissions', 'access'] })
+  const role = { name: 'Case viewer', grants: ['admissions'], org: 'north', alsoInternal: 'Yes' }
+  const id = await act('roles', 'create', role)
+  assert.equal((await db.get('roles', id)).org, 'north')
+  assert.deepEqual((await db.find('roles', 'org', 'hallbridge'))[0].grants, ['admissions'])
+  await assert.rejects(act('roles', 'create', { ...role, grants: ['tasks'] }))
+  const member = {
+    org: 'north',
+    name: 'Partner',
+    email: 'partner@example.test',
+    grants: ['access', 'admissions'],
+  }
+  await assert.rejects(act('roles', 'create', role, null, member))
+})
+test('partner notices stay in the intended workspace and retain replies and read receipts', async () => {
+  const { db, act } = fixture()
+  db.put('agencies', { id: 'north', name: 'North', status: 'Active', announcements: 'Opted in' })
+  const notice = await act('messages', 'postNotice', {
+    category: 'agency',
+    recipients: ['north'],
+    title: 'June intake',
+    text: 'Check the updated dates.',
+  })
+  const partner = {
+    org: 'north',
+    email: 'partner@example.test',
+    name: 'Partner',
+    grants: ['messages'],
+  }
+  await act('messages', 'read', {}, notice, partner)
+  const row = await db.get('messages', notice)
+  assert.deepEqual(row.readBy, [partner.email])
+  assert.equal(visible({ ...partner, org: 'south' }, 'messages', row), false)
+  const reply = await act('messages', 'reply', { text: 'Reviewed' }, notice, partner)
+  assert.equal((await db.get('messages', reply)).parent, notice)
+  await act('messages', 'archiveNotice', {}, notice)
+  assert.equal((await db.get('messages', notice)).status, 'Archived')
+})

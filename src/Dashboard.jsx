@@ -1,5 +1,17 @@
 import React, { useState } from 'react'
-import { Files, GraduationCap, MailCheck, Clock3, ArrowUpRight, Plus, CalendarDays, ChevronDown, ArrowRight, Activity, Layers3 } from 'lucide-react'
+import {
+  Files,
+  GraduationCap,
+  MailCheck,
+  Clock3,
+  ArrowUpRight,
+  Plus,
+  CalendarDays,
+  ChevronDown,
+  ArrowRight,
+  Activity,
+  Layers3,
+} from 'lucide-react'
 import { Avatar, Badge, date, Empty, LinkBtn, useCRM } from './ui'
 export const milestone = (a, s) => a.stage === s || a.history?.some((h) => h.stage === s)
 export function CaseTable({ rows }) {
@@ -59,7 +71,7 @@ export function CaseTable({ rows }) {
   )
 }
 export function Dashboard() {
-  const { actor, data, nav, open, create, allowed } = useCRM(),
+  const { actor, data, nav, open, create, allowed, form, command } = useCRM(),
     [period, sp] = useState(6),
     [intake, si] = useState('')
   const apps = data.cases.filter((a) => !intake || a.intake === intake),
@@ -69,6 +81,56 @@ export function Dashboard() {
     tasks = data.tasks
       .filter((t) => t.status !== 'Done' && (!intake || apps.some((a) => a.id === t.caseId)))
       .sort((a, b) => a.due.localeCompare(b.due))
+  const notices = data.messages
+    .filter(
+      (m) =>
+        m.shared &&
+        m.direction === 'Outgoing' &&
+        ['agency', 'concern', 'appreciation'].includes(m.category) &&
+        !['Archived', 'Draft'].includes(m.status),
+    )
+    .sort((a, b) => b.created.localeCompare(a.created))
+  const requests = apps.flatMap((app) =>
+    Object.entries(app.docs || {})
+      .filter(([, doc]) => doc.status === 'Replacement requested')
+      .map(([name, doc]) => ({ app, name, doc })),
+  )
+  function postNotice() {
+    const agencies = data.agencies.filter(
+      (g) => g.status === 'Active' && g.announcements === 'Opted in',
+    )
+    form({
+      title: 'Post a notice',
+      fields: [
+        {
+          key: 'category',
+          label: 'Category',
+          type: 'select',
+          options: [
+            ['agency', 'Update'],
+            ['concern', 'Concern'],
+            ['appreciation', 'Appreciation'],
+          ],
+          required: true,
+        },
+        { key: 'title', label: 'Headline', required: true },
+        { key: 'text', label: 'Message', type: 'textarea', required: true },
+        {
+          key: 'audience',
+          label: 'Audience',
+          type: 'select',
+          options: [['all', 'All opted-in agencies'], ...agencies.map((g) => [g.id, g.name])],
+          required: true,
+        },
+      ],
+      initial: { category: 'agency' },
+      save: (d) =>
+        command('messages', 'postNotice', {
+          ...d,
+          recipients: d.audience === 'all' ? agencies.map((g) => g.id) : [d.audience],
+        }),
+    })
+  }
   const months = Array.from({ length: period }, (_, i) => {
     const m = new Date()
     m.setDate(1)
@@ -251,6 +313,73 @@ export function Dashboard() {
           )}
         </section>
       </div>
+      {allowed('messages') && (
+        <section className="card homequeue">
+          <div className="cardhead">
+            <h2>Partner noticeboard</h2>
+            {actor.org === 'hallbridge' && allowed('access') && (
+              <button className="secondary" onClick={postNotice}>
+                Post a notice
+              </button>
+            )}
+          </div>
+          {notices.slice(0, 5).map((m) => (
+            <button key={m.id} className="listline" onClick={() => open('messages', m.id)}>
+              <span>
+                {m.subject}
+                <small>
+                  {actor.org === 'hallbridge'
+                    ? m.name
+                    : (m.readBy || []).includes(actor.email)
+                      ? 'Read'
+                      : 'Unread'}{' '}
+                  · {date(m.created)}
+                </small>
+              </span>
+              <ChevronDown size={16} />
+            </button>
+          ))}
+          {!notices.length && <Empty text="No partner notices yet." />}
+        </section>
+      )}
+      {actor.org !== 'hallbridge' && allowed('admissions') && (
+        <section className="card homequeue">
+          <div className="cardhead">
+            <h2>Student updates</h2>
+          </div>
+          {apps
+            .flatMap((app) => (app.history || []).map((e) => ({ app, e })))
+            .sort((a, b) => String(b.e.at).localeCompare(String(a.e.at)))
+            .slice(0, 5)
+            .map(({ app, e }, i) => (
+              <button className="listline" key={app.id + i} onClick={() => open('cases', app.id)}>
+                <span>
+                  {app.name}
+                  <small>
+                    {e.action} · {date(e.at)}
+                  </small>
+                </span>
+                <ArrowRight size={16} />
+              </button>
+            ))}
+        </section>
+      )}
+      {allowed('admissions') && requests.length > 0 && (
+        <section className="card homequeue">
+          <div className="cardhead">
+            <h2>Replacement requests</h2>
+          </div>
+          {requests.map(({ app, name, doc }) => (
+            <button key={app.id + name} className="listline" onClick={() => open('cases', app.id)}>
+              <span>
+                {app.name} · {name}
+                <small>{doc.reason}</small>
+              </span>
+              <ArrowRight size={16} />
+            </button>
+          ))}
+        </section>
+      )}
       <section className="card">
         <div className="cardhead">
           <div>
@@ -260,7 +389,9 @@ export function Dashboard() {
             </div>
             <h2>Recent applications</h2>
           </div>
-          <LinkBtn onClick={() => nav('cases')}>View applications</LinkBtn>
+          {allowed('admissions') && (
+            <LinkBtn onClick={() => nav('cases')}>View applications</LinkBtn>
+          )}
         </div>
         <CaseTable
           rows={[...apps].sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 5)}

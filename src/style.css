@@ -1693,10 +1693,10 @@ dialog::backdrop {
   margin-inline: auto;
   display: flex;
   padding: 4px 7px;
-  background: linear-gradient(158deg, #434146 0%, #29282c 44%, #1b1a1d 100%);
-  border: 1px solid #646167;
+  background: linear-gradient(145deg, #fcf9ff, #eee5fa);
+  border: 1px solid #d5c5e7;
   border-radius: 40px;
-  box-shadow: inset 0 1px 0 #ffffff1a, 0 5px 18px #211c302b;
+  box-shadow: inset 0 1px 0 white, 0 5px 18px #59407024;
 }
 .bottomnav button {
   width: clamp(48px, 17vw, 86px);
@@ -1708,20 +1708,20 @@ dialog::backdrop {
   gap: 3px;
   padding: 4px 0;
   border-radius: 32px;
-  color: #eeedf0;
+  color: #51435f;
   font-size: 11px;
   font-weight: 550;
   line-height: 1.15;
   -webkit-tap-highlight-color: transparent;
 }
 .bottomnav button[aria-current], .bottomnav button[aria-expanded="true"] {
-  background: #ffffff14;
-  color: #e9dcff;
+  background: #dfcfee;
+  color: #42265f;
   font-weight: 700;
 }
-.bottomnav button:focus-visible {outline: 2px solid #e0cbff; outline-offset: -3px}
+.bottomnav button:focus-visible {outline: 2px solid #71568a; outline-offset: -3px}
 .bottomnav svg {pointer-events: none}
-@media (hover: hover) {.bottomnav button:hover {background: #ffffff20; color: white}}
+@media (hover: hover) {.bottomnav button:hover {background: #e5d8ef; color: #42265f}}
 @media (prefers-reduced-motion: no-preference) {.bottomnav button:active svg {transform: scale(.92)}}
 .workspace {padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 .toast {bottom:calc(90px + env(safe-area-inset-bottom))}
@@ -1735,3 +1735,33 @@ dialog .modal, dialog .modal.wide {height:100%;max-height:100dvh;max-width:100vw
 @media print{.bottomnav,.backtolist,.installapp{display:none}dialog[open]{position:static;height:auto}}
 @media(min-width:1600px){.bottomnav{--sidebar:245px}}
 @media(min-width:901px) and (max-width:1150px){.bottomnav{--sidebar:196px}}
+
+.coachguide,.journeycoach,.nextpreview,.reportvisual {background:linear-gradient(125deg,#faf6ff,#f4eff9);border:1px solid #e0d3ec;border-radius:14px;padding:18px;margin:0 0 16px}
+.coachheading,.coachbuttons,.guideinstruction,.reportvisual figcaption {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.guidetrack {display:flex;overflow:auto;gap:6px;padding:12px 2px}
+.guidetrack button {display:grid;flex:0 0 88px;align-content:center;justify-items:center;min-height:65px;gap:4px;padding:6px;color:#695774;border-radius:9px;border:1px solid #dfd4e9;background:#fff;font-size:11px}
+.guidetrack button[aria-pressed=true]{background:#e5d9f3;color:#4a2c65;border-color:#a58ab9}
+.guideinstruction {justify-content:flex-start;margin:4px 0 14px}
+.guideinstruction svg,.coachhint svg {flex-shrink:0}
+.coachbuttons {justify-content:flex-start;flex-wrap:wrap}
+.coachbuttons label {font-size:12px}
+.coachhint {position:fixed;z-index:3;right:16px;bottom:calc(85px + env(safe-area-inset-bottom));width:min(360px,calc(100vw - 32px));padding:15px;display:flex;gap:10px;align-items:flex-start;background:#fffaff;border:1px solid #cfbadf;border-radius:16px;box-shadow:0 5px 24px #49325f24}
+.coachhint p,.guideinstruction p,.journeycoach p,.nextpreview p {font-size:14px;line-height:1.5;margin:4px 0 8px}
+.nextpreview {margin:4px 20px 14px;font-size:13px}
+.reportfilters {padding:16px;margin-bottom:15px}
+.reportfilters summary {cursor:pointer;font-weight:600}
+.reportfilters .filtergrid {padding:14px 0 0}
+.reportvisual {margin:0 16px 16px}
+.reportvisual figcaption {margin-bottom:16px;flex-wrap:wrap}
+.reportvisual figcaption label {font-size:12px}
+.reportbar {display:grid;grid-template-columns:minmax(100px,1fr) 2fr minmax(30px,auto);align-items:center;gap:10px;margin:8px 0;font-size:13px}
+.reportbar span {overflow-wrap:anywhere}
+.reportbar div {background:#e7dfef;height:10px;border-radius:9px;overflow:hidden}
+.reportbar i {display:block;height:100%;background:linear-gradient(90deg,#a78cbe,#715488);border-radius:9px}
+.homequeue {margin-bottom:16px;padding:8px 16px}
+@media(max-width:650px){.coachguide,.journeycoach,.reportvisual{padding:13px}.guidetrack{scroll-snap-type:x proximity}.guidetrack button{scroll-snap-align:start}.reportbar{grid-template-columns:minmax(75px,1fr) 1fr auto}.coachbuttons button,.reportfilters summary{min-height:44px}.reportfilters select,.reportfilters input{width:100%}.toptools{gap:3px}}
+@media print{body:has(.reportcard) :is(.shell>aside,.top,.bottomnav,.coachhint,.coachguide,.reportfilters,.installapp,.tabs,.pagehead button,.reportvisual select){display:none}body:has(.reportcard) .workspace{margin:0;padding:0}.reportcard .tablewrap{overflow:visible}.reportcard table{min-width:0;width:100%;font-size:9pt}.reportvisual{break-inside:avoid;print-color-adjust:exact}.reportcard tr{break-inside:avoid}}
+.guidepermissions {font-size:13px;margin:12px 0}
+.guidepermissions summary {cursor:pointer;color:#61437a}
+.guidepermissions ul {display:flex;flex-wrap:wrap;gap:6px;padding:0;list-style:none}
+.guidepermissions li {border:1px solid #d9cde4;padding:4px 8px;border-radius:12px}

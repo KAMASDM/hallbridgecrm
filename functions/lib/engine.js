@@ -368,17 +368,28 @@ export async function command(db, a, c, now, id, approved = false) {
       result = await newCase(d, org === internal ? 'Direct' : 'Agency', org)
     } else if (type === 'roles') {
       const targetOrg = org === internal && input.org ? input.org : org
-      if (targetOrg !== internal)
-        must((await db.get('agencies', targetOrg))?.status === 'Active', 'Select an active agency')
+      const targetAgency = targetOrg === internal ? null : await db.get('agencies', targetOrg)
+      if (targetOrg !== internal) must(targetAgency?.status === 'Active', 'Select an active agency')
+      if (input.alsoInternal === 'Yes')
+        must(
+          org === internal && targetOrg !== internal,
+          'Choose a partner agency to create both roles',
+        )
       must(
         d.grants.every(
           (p) =>
             rights[p] &&
             a.grants.includes(p) &&
-            (targetOrg === internal || agencyRights.includes(p)),
+            (targetOrg === internal ||
+              (agencyRights.includes(p) &&
+                (targetAgency.allowedRights || agencyRights).includes(p))),
         ),
         'Role exceeds your permissions',
       )
+      if (input.alsoInternal === 'Yes') {
+        const staffRole = make(type, { ...d, org: internal })
+        audit('Created Hallbridge role', staffRole.id)
+      }
       result = make(type, { ...d, org: targetOrg })
     } else if (type === 'members') {
       const targetOrg = org === internal && input.org ? input.org : org
@@ -601,6 +612,42 @@ export async function command(db, a, c, now, id, approved = false) {
       }
     }
     result = { id: String(n) + ' follow-ups' }
+  } else if (type === 'messages' && c.op === 'postNotice') {
+    need(a, 'access')
+    need(a, 'messages')
+    must(org === internal && ['agency', 'concern', 'appreciation'].includes(input.category))
+    const title = String(input.title || '').trim(),
+      text = String(input.text || '').trim()
+    must(
+      title && title.length <= 90 && text && text.length <= 8000,
+      'Enter a headline (up to 90 characters) and message (up to 8,000 characters)',
+    )
+    const ids = [...new Set(Array.isArray(input.recipients) ? input.recipients : [])]
+    must(ids.length && ids.length <= 100, 'Select between one and 100 agencies')
+    const recipients = await Promise.all(ids.map((id) => db.get('agencies', id)))
+    must(
+      recipients.every((g) => g?.status === 'Active' && g.announcements === 'Opted in'),
+      'Select active agencies that accept announcements',
+    )
+    for (const g of recipients)
+      result = make(type, {
+        org: g.id,
+        actorOrg: internal,
+        actor,
+        name: g.name,
+        subject: title,
+        text,
+        channel: 'Portal',
+        direction: 'Outgoing',
+        status: 'Published',
+        category: input.category,
+        shared: true,
+        recipientType: 'agencies',
+        recipientId: g.id,
+        destination: g.name,
+        readBy: [],
+        resolution: input.category === 'concern' ? 'Open' : '',
+      })
   } else if (c.op === 'compose') {
     need(a, 'messages')
     must(
@@ -1181,7 +1228,15 @@ export async function command(db, a, c, now, id, approved = false) {
       }
     } else if (type === 'messages') {
       need(a, 'messages')
-      if (c.op === 'queueDraft') {
+      if (c.op === 'archiveNotice') {
+        must(
+          org === internal &&
+            has(a, 'access') &&
+            r.channel === 'Portal' &&
+            r.status === 'Published',
+        )
+        result = update(type, r, { status: 'Archived' })
+      } else if (c.op === 'queueDraft') {
         must(org === internal && r.status === 'Draft')
         const app = await read('cases', r.reference),
           recipient = r.agencyRecipient ? await db.get('agencies', app.org) : app

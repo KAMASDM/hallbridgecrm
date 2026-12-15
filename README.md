@@ -40,6 +40,8 @@ npm run dev:emulators
 | Reports | Export the recruitment funnel, agency conversion, adverse outcomes, YSJ, owners’ and agency relationship reports. Filters cover route, agency, location, intake and programme. Reports distinguish application counts, student headcounts, lead conversion and PCI or visa outcomes. The reporting endpoint computes aggregates for report-only users. Weekly and monthly schedules prepare individual report emails for approved recipients at the daily reporting review. |
 | Administration | Manage role presets, custom roles, agency permission limits, programme combinations, required documents, offer templates and optional independent approval for controlled transitions. Review audit history, holds and disposal decisions. |
 
+The book icon in the header opens the role guide. On a student dashboard, the current step links to the checklist or authorised action. Action drawers preview the following step. Reports include interactive charts and a print/PDF view. See [workflow coverage and operating decisions](docs/workflow-coverage.md) for the scope comparison.
+
 ## Applicant document catalogue
 
 Open an application and select **Documents**. The catalogue contains 21 admissions and 14 visa evidence types for Hallbridge’s India-to-UK recruitment route. New applications use named categories from this catalogue. Historical uploads and existing case requirements remain accessible.

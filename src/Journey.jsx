@@ -1,3 +1,4 @@
+import { afterAction } from './nextStep'
 import React, { useState } from 'react'
 import { actions, stages, field } from '../functions/lib/catalog'
 import { documentFields } from '../functions/lib/documents'
@@ -34,6 +35,10 @@ export function JourneyBoard({ rows }) {
       fields.push(field('file', 'Supporting evidence', 'file'))
     form({
       title: action.label,
+      nextHint: (v) =>
+        control?.secondReview === 'Required'
+          ? 'An independent officer reviews this request before the stage changes.'
+          : afterAction(op, r, v),
       kicker: r.name,
       fields: transitionFields(fields, actor.org === 'hallbridge', allowed('assign')),
       initial: { timezone: 'Asia/Kolkata', currency: 'GBP' },

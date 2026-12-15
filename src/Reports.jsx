@@ -1,3 +1,4 @@
+import ReportVisual from './ReportVisual'
 import React, { useState, useEffect } from 'react'
 import { Download, ChartNoAxesCombined } from 'lucide-react'
 import { useCRM, Empty, date } from './ui'
@@ -21,7 +22,7 @@ export function csv(name, rows) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 export default function Reports() {
-  const { allowed, notify } = useCRM(),
+  const { allowed, notify, data, open } = useCRM(),
     [tab, T] = useState(names[0]),
     [filter, F] = useState({}),
     [group, G] = useState('Agency'),
@@ -38,6 +39,25 @@ export default function Reports() {
       active = false
     }
   }, [tab, filter, group])
+  const agencyNames = new Map(data.agencies.map((g) => [g.id, g.name]))
+  const cohort =
+    report && allowed('admissions')
+      ? data.cases.filter((a) => {
+          if (!a.submitted) return false
+          const day = a.submitted.slice(0, 10)
+          return Object.entries(filter).every(
+            ([k, v]) =>
+              !v ||
+              (k === 'from'
+                ? day >= v
+                : k === 'until'
+                  ? day <= v
+                  : k === 'Agency'
+                    ? (a.route === 'Direct' ? 'Direct' : agencyNames.get(a.org) || a.org) === v
+                    : a[k] === v),
+          )
+        })
+      : []
   return (
     <>
       <div className="pagehead">
@@ -48,6 +68,21 @@ export default function Reports() {
           </h1>
           <p>Recruitment performance, partner outcomes and operational workload.</p>
         </div>
+        {allowed('export') && report && (
+          <button
+            className="secondary"
+            onClick={async () => {
+              try {
+                await run({ type: 'cases', op: 'export' })
+                window.print()
+              } catch (e) {
+                notify(e.message)
+              }
+            }}
+          >
+            Print / Save PDF
+          </button>
+        )}
         {allowed('export') && report && (
           <button
             className="secondary"
@@ -77,39 +112,51 @@ export default function Reports() {
           </button>
         ))}
       </div>
-      <section className="card filtergrid">
-        {['intake', 'campus', 'level', 'course', 'state', 'city', 'Agency', 'route'].map((k) => (
-          <label key={k}>
-            {k}
-            <select value={filter[k] || ''} onChange={(e) => F({ ...filter, [k]: e.target.value })}>
-              <option value="">All</option>
-              {(report?.choices?.[k] || [filter[k]].filter(Boolean)).map((x) => (
-                <option key={x}>{x}</option>
-              ))}
+      <details className="card reportfilters">
+        <summary>Filter report and choose breakdown</summary>
+        <section className="filtergrid">
+          {['intake', 'campus', 'level', 'course', 'state', 'city', 'Agency', 'route'].map((k) => (
+            <label key={k}>
+              {k}
+              <select
+                value={filter[k] || ''}
+                onChange={(e) => F({ ...filter, [k]: e.target.value })}
+              >
+                <option value="">All</option>
+                {(report?.choices?.[k] || [filter[k]].filter(Boolean)).map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {['from', 'until'].map((k) => (
+            <label key={k}>
+              {k}
+              <input
+                type="date"
+                value={filter[k] || ''}
+                onChange={(e) => F({ ...filter, [k]: e.target.value })}
+              />
+            </label>
+          ))}
+          <label>
+            Breakdown
+            <select value={group} onChange={(e) => G(e.target.value)}>
+              {['Agency', 'campus', 'intake', 'level', 'course', 'state', 'city', 'route'].map(
+                (x) => (
+                  <option key={x}>{x}</option>
+                ),
+              )}
             </select>
           </label>
-        ))}
-        {['from', 'until'].map((k) => (
-          <label key={k}>
-            {k}
-            <input
-              type="date"
-              value={filter[k] || ''}
-              onChange={(e) => F({ ...filter, [k]: e.target.value })}
-            />
-          </label>
-        ))}
-        <label>
-          Breakdown
-          <select value={group} onChange={(e) => G(e.target.value)}>
-            {['Agency', 'campus', 'intake', 'level', 'course', 'state', 'city', 'route'].map(
-              (x) => (
-                <option key={x}>{x}</option>
-              ),
-            )}
-          </select>
-        </label>
-      </section>
+        </section>
+      </details>
+      {allowed('admissions') && report && tab !== names[5] && (
+        <details key={tab + JSON.stringify(filter)} className="card reportfilters cohort">
+          <summary>Submitted applications in this cohort ({cohort.length})</summary>
+          <Cohort rows={cohort} open={open} />
+        </details>
+      )}
       {failure && <p className="error">{failure}</p>}
       {!report && !failure && <p>Loading report…</p>}
       {report?.sections.map(({ label, head, rows }) => (
@@ -122,11 +169,16 @@ export default function Reports() {
               </div>
               <h2>{label}</h2>
               <small>
+                {Object.entries(filter)
+                  .filter(([k, v]) => v && !['from', 'until'].includes(k))
+                  .map(([k, v]) => k + ' · ' + v)
+                  .join(' / ')}{' '}
                 {report.dateBasis} · {filter.from || 'Beginning'} to {filter.until || 'present'} ·
                 Refreshed {new Date(report.refreshed).toLocaleString()}
               </small>
             </div>
           </div>
+          <ReportVisual key={label + group} label={label} head={head} rows={rows} />
           <div className="tablewrap">
             <table>
               <thead>
@@ -150,6 +202,40 @@ export default function Reports() {
           </div>
         </section>
       ))}
+    </>
+  )
+}
+
+function Cohort({ rows, open }) {
+  const [page, setPage] = useState(0)
+  const last = Math.max(0, Math.ceil(rows.length / 15) - 1),
+    index = Math.min(page, last)
+  return (
+    <>
+      {rows.slice(index * 15, index * 15 + 15).map((r) => (
+        <button key={r.id} className="listline" onClick={() => open('cases', r.id)}>
+          <span>
+            {r.name}
+            <small>
+              {r.id} · {r.course}
+            </small>
+          </span>
+          {r.stage}
+        </button>
+      ))}
+      {last > 0 && (
+        <div className="coachbuttons">
+          <button disabled={!index} onClick={() => setPage(index - 1)}>
+            Previous
+          </button>
+          <small>
+            {index + 1} / {last + 1}
+          </small>
+          <button disabled={index === last} onClick={() => setPage(index + 1)}>
+            Next
+          </button>
+        </div>
+      )}
     </>
   )
 }

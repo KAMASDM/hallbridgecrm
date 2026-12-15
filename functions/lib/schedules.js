@@ -1,3 +1,4 @@
+import { chartData } from './reportVisual.js'
 import { esc, renderMessage } from './catalog.js'
 export function moveDate(date, cadence, direction, anchorDay) {
   const d = new Date(date + 'T12:00:00Z')
@@ -24,18 +25,47 @@ export function reportMessage(schedule, report, filter) {
     schedule.report + ' · ' + filter.from + ' to ' + filter.until,
   )
   const html = report.sections
-    .map(
-      ({ label, head, rows }) =>
-        '<h2>' +
+    .map(({ label, head, rows }) => {
+      const chart = chartData(head, rows)
+      const bars = chart
+        ? '<p style="color:#61427e">' +
+          esc(chart.dims.length ? chart.metric.name : label) +
+          '</p>' +
+          chart.points
+            .slice(0, 8)
+            .map(
+              ([name, value]) =>
+                '<div style="margin:6px 0">' +
+                esc(name) +
+                ' · ' +
+                esc(value) +
+                '<div style="height:6px;background:#ad93c4;width:' +
+                Math.round((100 * (parseFloat(value) || 0)) / chart.max) +
+                '%"></div></div>',
+            )
+            .join('')
+        : ''
+      return (
+        '<section style="margin:20px auto;padding:20px;max-width:720px;background:white;color:#42364c;font:14px Arial,sans-serif"><h2>' +
         esc(label) +
-        '</h2><table border="1" cellpadding="6" cellspacing="0"><tr>' +
+        '</h2>' +
+        bars +
+        '<table cellpadding="6" cellspacing="0" style="margin-top:14px;border-collapse:collapse"><tr style="background:#ece3f6">' +
         head.map((h) => '<th>' + esc(h) + '</th>').join('') +
         '</tr>' +
         rows
-          .map((row) => '<tr>' + row.map((v) => '<td>' + esc(v) + '</td>').join('') + '</tr>')
+          .map(
+            (row, i) =>
+              '<tr style="background:' +
+              (i % 2 ? '#f7f3fa' : 'white') +
+              '">' +
+              row.map((v) => '<td>' + esc(v) + '</td>').join('') +
+              '</tr>',
+          )
           .join('') +
-        '</table>',
-    )
+        '</table></section>'
+      )
+    })
     .join('')
   return {
     ...body,

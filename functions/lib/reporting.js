@@ -87,7 +87,7 @@ export function reporting(
           const n =
             s === 'Formal PCI'
               ? apps.filter((a) =>
-                  a.history.some(
+                  (a.history || []).some(
                     (e) =>
                       e.action === 'Record formal PCI' ||
                       ['Formal PCI', 'PCI passed', 'PCI failed'].includes(e.stage),
@@ -104,7 +104,7 @@ export function reporting(
       for (const stage of ['Rejected', 'PCI failed', 'Visa refused']) {
         const reasons = new Map()
         for (const a of l.filter((r) => reached(r, stage))) {
-          const e = a.history.find((v) => v.stage === stage)
+          const e = (a.history || []).find((v) => v.stage === stage)
           const reason = e?.reason || e?.notes || 'Unspecified'
           reasons.set(reason, 1 + (reasons.get(reason) || 0))
         }
@@ -213,7 +213,7 @@ export function reporting(
         [
           [
             apps.filter((a) => !a.owner && !a.closed).length,
-            intakeTasks.filter((t) => t.due < now.slice(0, 10)).length,
+            intakeTasks.filter((t) => t.due && t.due < now.slice(0, 10)).length,
             leads.filter(
               (l) => !['Closed', 'Converted'].includes(l.status) && l.due < now.slice(0, 10),
             ).length,
@@ -222,6 +222,34 @@ export function reporting(
       )
     }
     if (partner) {
+      for (const [title, dims] of [
+        ['Intake and campus', ['intake', 'campus']],
+        ['Course and level', ['course', 'level']],
+        ['Submission trend by route', ['month', 'route']],
+      ]) {
+        const breakdown = new Map()
+        for (const app of apps) {
+          const labels = dims.map((k) =>
+            k === 'month' ? app.submitted.slice(0, 7) : app[k] || 'Unspecified',
+          )
+          const key = JSON.stringify(labels)
+          const cohort = breakdown.get(key) || { labels, apps: [] }
+          cohort.apps.push(app)
+          breakdown.set(key, cohort)
+        }
+        summary(
+          title,
+          [...dims, 'Applications', 'Offers', 'Enrolled'],
+          [...breakdown.values()]
+            .sort((a, b) => a.labels.join(' ').localeCompare(b.labels.join(' ')))
+            .map((c) => [
+              ...c.labels,
+              c.apps.length,
+              count(c.apps, 'Conditional offer'),
+              count(c.apps, 'Enrolled'),
+            ]),
+        )
+      }
       const relevant = data.messages.filter(
         (m) => within(m.created) && (!filter.Agency || agencies.get(m.org)?.name === filter.Agency),
       )
