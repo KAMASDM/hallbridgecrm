@@ -65,6 +65,14 @@ const repo = (txn) => {
       }
       for (const { object, patch } of edits) txn.set(object, patch, { merge: true })
       for (const { ref, row } of writes.values()) {
+        if (
+          ref.parent.id === 'hb_messages' &&
+          row?.status === 'Queued' &&
+          row.channel === 'Email' &&
+          row.direction === 'Outgoing' &&
+          original.get(ref.path)?.status !== 'Queued'
+        )
+          row.smtpPending = true
         if (row) txn.set(ref, row)
         else txn.delete(ref)
       }
@@ -165,6 +173,7 @@ async function prepareScheduledReports(today) {
         actor: 'Scheduled reports',
         direction: 'Outgoing',
         status: 'Queued',
+        smtpPending: true,
         ...message,
         created: now,
         updated: now,
@@ -357,4 +366,4 @@ export const housekeeping = onSchedule(
   },
 )
 
-export { deliverEmail, dailyTaskReminders } from './mail.js'
+export { sendQueuedEmail, dailyTaskReminders } from './mail.js'
