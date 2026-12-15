@@ -18,7 +18,11 @@ export function Brand() {
   )
 }
 export default function Auth({ failure = '', reload }) {
-  const [tab, T] = useState('Sign in'),
+  const [tab, T] = useState(() =>
+      new URLSearchParams(location.search).get('action') === 'activate'
+        ? 'Activate invitation'
+        : 'Sign in',
+    ),
     [msg, M] = useState(''),
     [busy, B] = useState(false)
   const [resendAfter, setResendAfter] = useState(() =>

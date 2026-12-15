@@ -185,34 +185,54 @@ export const esc = (s) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
+const liveWorkspace = 'https://hallbridgecrm.web.app/?workspace=live'
+const emailActions = {
+  reminder: ['Open my work queue', '#tasks'],
+  report: ['Ask about this report'],
+  acknowledgement: ['Contact my admissions adviser'],
+  documents: ['Arrange secure document submission'],
+  offer: ['Discuss my offer conditions'],
+  mock: ['Confirm my interview availability'],
+  pci: ['Discuss my interview outcome'],
+  payment: ['Ask about my payment record'],
+  cas: ['Ask about my CAS'],
+  visa: ['Discuss my visa update'],
+  travel: ['Confirm my travel details'],
+  followup: ['Reply to my adviser'],
+  agency: ['Reply to the partnerships team'],
+  concern: ['Respond to this concern'],
+  appreciation: ['Reply to the Hallbridge team'],
+  invitation: ['Activate my invitation', '&action=activate'],
+  decision: ['Discuss my application decision'],
+  hr: ['Open People & HR', '#hr'],
+}
 export function renderMessage(category, name, reference, detail = '') {
   const [subject, body] = categories[category]
-  const portal = ['invitation', 'reminder'].includes(category)
-    ? 'https://hallbridgecrm.web.app/?workspace=live' + (category === 'reminder' ? '#tasks' : '')
-    : ''
-  const lines = [
-    'Hello ' + name + ',',
-    body,
-    detail,
-    reference ? 'Reference: ' + reference : '',
-    'Hallbridge Education',
-  ].filter(Boolean)
+  const [label, route] = emailActions[category]
+  const title = subject + (reference ? ' · ' + reference : '')
+  const url = route
+    ? liveWorkspace + route
+    : 'mailto:connect@hallbridgecrm.com?subject=' +
+      encodeURIComponent(('Re: ' + title).replace(/[\r\n]/g, ' '))
+  const greeting = 'Hello ' + name + ','
+  const paragraphs = [greeting, body, detail, reference ? 'Reference: ' + reference : ''].filter(
+    Boolean,
+  )
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
+<body style="margin:0;background:#f6f2fb;color:#41394d;font:16px/1.6 Arial,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background:#fff;border:1px solid #e4dbee;border-radius:12px">
+<tr><td style="background:#ede4fa;color:#493562;padding:20px 26px;font-weight:bold">Hallbridge Education</td></tr>
+<tr><td style="padding:24px 26px"><h1 style="margin:0 0 20px;font-size:25px;line-height:1.25">${esc(subject)}</h1>
+${paragraphs.map((line) => '<p style="margin:0 0 14px">' + esc(line).replaceAll('\n', '<br>') + '</p>').join('')}
+<table role="presentation" cellspacing="0" cellpadding="0"><tr><td bgcolor="#63419a" style="border-radius:7px;mso-padding-alt:12px 18px"><a href="${esc(url)}" style="display:inline-block;padding:12px 18px;color:#ffffff;font:bold 15px Arial,sans-serif;text-decoration:none">${esc(label)}</a></td></tr></table>
+<p style="margin:22px 0 0;font-size:13px;color:#62576e">Hallbridge Education · <a style="color:#594078" href="mailto:connect@hallbridgecrm.com">connect@hallbridgecrm.com</a></p>
+</td></tr></table></td></tr></table></body></html>`
   return {
-    subject: subject + (reference ? ' · ' + reference : ''),
-    text: [...lines, portal].filter(Boolean).join('\n\n'),
-    html:
-      '<!doctype html><html lang="en"><body style="background:#f6f2fb;font:16px Arial;color:#41394d;padding:24px"><table role="presentation" style="max-width:580px;background:white;margin:auto;width:100%;border-collapse:collapse"><tr><td style="padding:24px;background:#ede4fa;color:#493562;font-size:20px">Hallbridge Education</td></tr><tr><td style="padding:28px"><h1 style="font-size:24px">' +
-      esc(subject) +
-      '</h1>' +
-      lines
-        .map((l) => '<p style="line-height:1.6">' + esc(l).replaceAll('\n', '<br>') + '</p>')
-        .join('') +
-      (portal
-        ? '<p><a href="' +
-          portal +
-          '" style="color:#63419a;font-weight:bold">Open Hallbridge CRM</a></p>'
-        : '') +
-      '</td></tr></table></body></html>',
+    subject: title,
+    text: [...paragraphs, label + ': ' + url, 'Hallbridge Education'].join('\n\n'),
+    html,
   }
 }
 export const field = (key, label, type = 'text', options, required = true) => ({

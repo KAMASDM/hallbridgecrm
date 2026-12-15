@@ -466,3 +466,17 @@ test('admission estimate counts programme decisions and observes its minimum coh
   )
   assert.equal(offerEstimate(app, rows.slice(1), [], 'meets').percent, null)
 })
+
+test('every CRM template has an actionable button and the same destination in plain text', () => {
+  for (const kind of Object.keys(categories)) {
+    const { html, text } = renderMessage(kind, 'Test', 'HB-1 & 2', 'Please review')
+    const primary = html.match(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/)
+    assert.ok(primary, kind)
+    const url = new URL(primary[1].replaceAll('&amp;', '&'))
+    assert.ok(text.includes(primary[2] + ': ' + url.href), kind)
+    if (url.protocol === 'mailto:') {
+      assert.equal(url.pathname, 'connect@hallbridgecrm.com')
+      assert.ok(url.searchParams.get('subject').includes('HB-1 & 2'))
+    } else assert.equal(url.origin, 'https://hallbridgecrm.web.app')
+  }
+})
