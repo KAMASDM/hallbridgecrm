@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import {
+  CircleUserRound,
   House,
   GraduationCap,
   SquareCheck,
@@ -425,7 +426,8 @@ function App() {
                   aria-current={current === key ? 'page' : undefined}
                   onClick={() => nav(key)}
                 >
-                  <Icon size={25} strokeWidth={1.9} />
+                  <Icon size={23} strokeWidth={1.8} />
+                  <span>{label}</span>
                 </button>
               ))}
             <button
@@ -436,7 +438,8 @@ function App() {
               aria-current={quickTabs.some(([key]) => key === current) ? undefined : 'true'}
               onClick={() => J('More options')}
             >
-              <Avatar name={actor.name} size={26} />
+              <CircleUserRound size={23} strokeWidth={1.8} />
+              <span>More</span>
             </button>
           </div>
         </main>
