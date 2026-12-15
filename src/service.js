@@ -5,7 +5,7 @@ import { getAuth, connectAuthEmulator } from 'firebase/auth'
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions'
 import { command, identity, types, visible, readable } from '../functions/lib/engine.js'
 import { projectRow } from '../functions/lib/operations.js'
-import { sample, SAMPLE_KEY, adminEmail } from './sample'
+import { sample, samplePeople, SAMPLE_KEY, adminEmail } from './sample'
 const env = import.meta.env
 const app = initializeApp(
   env.VITE_EMULATORS === 'true'
@@ -42,7 +42,12 @@ export const demoUser = () => sessionStorage.getItem('hb-user') || adminEmail
 function sampleDb() {
   const saved = localStorage.getItem(SAMPLE_KEY)
   const data = saved ? JSON.parse(saved) : sample()
-  if (!saved) localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
+  const missing = samplePeople.filter(
+    (person) => !data.members.some((member) => member.id === person.id),
+  )
+  const stamp = new Date().toISOString()
+  data.members.push(...missing.map((person) => ({ ...person, created: stamp, updated: stamp })))
+  if (!saved || missing.length) localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
   for (const t of types) data[t] ??= []
   const db = {
     remove(t, k) {
@@ -193,12 +198,14 @@ export async function getReport(options) {
   if (!a.grants.includes('reports')) throw Error('Report permission required')
   return reporting(
     Object.fromEntries(
-      Object.entries(data).map(([t, rows]) => [
-        t,
-        rows.filter(
-          (r) => a.org === 'hallbridge' || (t === 'agencies' ? r.id === a.org : r.org === a.org),
-        ),
-      ]),
+      Object.entries(data)
+        .filter(([t]) => types.includes(t))
+        .map(([t, rows]) => [
+          t,
+          rows.filter(
+            (r) => a.org === 'hallbridge' || (t === 'agencies' ? r.id === a.org : r.org === a.org),
+          ),
+        ]),
     ),
     options,
   )

@@ -3,6 +3,16 @@ import { types } from '../functions/lib/engine.js'
 export const SAMPLE_KEY = 'hallbridge.sample.v1'
 export const shift = (n) => new Date(Date.now() + n * 86400000).toISOString()
 export const adminEmail = 'maya@example.test'
+export const samplePeople = [
+  ['Maya Shah', adminEmail, 'administrator', internal],
+  ['Rohan Mehta', 'rohan@example.test', 'assessor', internal],
+  ['Anika Rao', 'anika@example.test', 'counsellor', internal],
+  ['Sara Patel', 'sara@example.test', 'partner', 'north'],
+  ['Neha Jain', 'neha@example.test', 'officer', internal],
+  ['Arjun Sethi', 'arjun@example.test', 'lead', internal],
+  ['Isha Shah', 'isha@example.test', 'people', internal],
+  ['Dev Patel', 'dev@example.test', 'agent', 'north'],
+].map(([name, email, roleId, org]) => ({ id: email, name, email, roleId, org, status: 'Active' }))
 export function sample() {
   const s = Object.fromEntries(types.map((t) => [t, []])),
     stamp = shift(-1)
@@ -23,13 +33,7 @@ export function sample() {
       state: 'Maharashtra',
       status: 'Active',
     })
-  for (const [name, email, roleId, org] of [
-    ['Maya Shah', adminEmail, 'administrator', internal],
-    ['Rohan Mehta', 'rohan@example.test', 'assessor', internal],
-    ['Anika Rao', 'anika@example.test', 'counsellor', internal],
-    ['Sara Patel', 'sara@example.test', 'partner', 'north'],
-  ])
-    add('members', email, { name, email, roleId, org, status: 'Active' })
+  for (const member of samplePeople) add('members', member.id, member)
   const courses = [
     ['Business Management', 'York', 'UG'],
     ['Computer Science', 'London', 'PG'],
@@ -141,22 +145,20 @@ export function sample() {
       status: 'To do',
     }),
   )
-  s.members
-    .slice(0, 3)
-    .forEach((m, i) =>
-      add('employees', 'emp' + i, {
-        name: m.name,
-        email: m.email,
-        employeeEmail: m.email,
-        position: ['Admissions director', 'Assessor', 'Counsellor'][i],
-        department: 'Admissions',
-        date: '2025-01-06',
-        basic: '45000',
-        hra: '18000',
-        special: '4000',
-        status: 'Active',
-      }),
-    )
+  s.members.slice(0, 3).forEach((m, i) =>
+    add('employees', 'emp' + i, {
+      name: m.name,
+      email: m.email,
+      employeeEmail: m.email,
+      position: ['Admissions director', 'Assessor', 'Counsellor'][i],
+      department: 'Admissions',
+      date: '2025-01-06',
+      basic: '45000',
+      hra: '18000',
+      special: '4000',
+      status: 'Active',
+    }),
+  )
   add('leads', 'lead1', {
     ...Object.fromEntries(
       ['name', 'email', 'phone', 'state', 'city', 'preference'].map((k) => [k, s.cases[2][k]]),

@@ -163,7 +163,11 @@ export function Guidance({ actor, role, groups, page, nav, openGuide, setOpenGui
           </button>
           <button
             className="secondary"
-            onClick={() => (step + 1 < steps.length ? setStep(step + 1) : setOpenGuide(false))}
+            onClick={() => {
+              if (step + 1 === steps.length) return setOpenGuide(false)
+              setStep(step + 1)
+              nav(steps[step + 1][0])
+            }}
           >
             {step + 1 < steps.length ? 'Next step' : 'Finish guide'}
           </button>

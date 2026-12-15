@@ -5,7 +5,7 @@ A React admissions and people-operations workspace for Hallbridge Education’s 
 ## Open the workspace
 
 - [Live sign-in](https://hallbridgecrm.web.app/?workspace=live) uses verified email accounts and workspace invitations. The initial administrator is `hallbridgedevelopment@gmail.com`. Select **Activate invitation**, create a password, and verify the address. Use your email and password for subsequent sign-ins.
-- [Sample workspace](https://hallbridgecrm.web.app/?workspace=sample) opens fictional records. Open the profile menu to try a counsellor, assessor or agency administrator. Sample edits and uploads stay in this browser. Use **Open live sign-in** to switch accounts.
+- [Sample workspace](https://hallbridgecrm.web.app/?workspace=sample) opens fictional records. Open Account → Sample role to try any of the eight built-in roles and its visual guide. Sample edits and uploads stay in this browser. Use **Open live sign-in** to switch accounts.
 - **Roles & access → Team members** creates membership invitations. New invitations are emailed through the CRM mailbox. The recipient must verify the invited address. New employees receive a second branded email with a Firebase verification link through Hallbridge SMTP. Password resets use Firebase Authentication’s account email.
 
 ## Start locally

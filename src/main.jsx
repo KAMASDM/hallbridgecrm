@@ -39,6 +39,7 @@ import Auth, { Brand } from './Auth'
 import { InstallApp } from './InstallApp'
 import { Dashboard } from './Dashboard'
 import { Guidance } from './Guidance'
+import { samplePeople } from './sample'
 import Reports from './Reports'
 import { RecordList, Record, Composer, singular } from './Records'
 const groups = [
@@ -585,14 +586,9 @@ function App() {
                           location.reload()
                         }}
                       >
-                        {[
-                          ['maya@example.test', 'Administrator'],
-                          ['sara@example.test', 'Agency administrator'],
-                          ['anika@example.test', 'Counsellor'],
-                          ['rohan@example.test', 'Assessor'],
-                        ].map(([k, n]) => (
-                          <option key={k} value={k}>
-                            {n}
+                        {samplePeople.map((person) => (
+                          <option key={person.id} value={person.id}>
+                            {baseRoles.find((r) => r[0] === person.roleId)?.[1]}
                           </option>
                         ))}
                       </select>
