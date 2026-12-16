@@ -1,8 +1,22 @@
+import { validate } from '../functions/lib/engine.js'
+import ProgrammePicker from './ProgrammePicker'
 import { indiaCities } from './enquiryLocations.js'
 import { requiredDocs } from '../functions/lib/documents'
 import { attendanceDays } from '../functions/lib/people.js'
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
-import { X, ChevronRight, Inbox, ArrowUpRight } from 'lucide-react'
+import {
+  X,
+  ChevronRight,
+  Inbox,
+  ArrowUpRight,
+  UserRound,
+  GraduationCap,
+  CalendarCheck,
+  MapPin,
+  BookOpen,
+  ClipboardList,
+  Check,
+} from 'lucide-react'
 import { internal, rights, agencyRights } from '../functions/lib/catalog'
 import { upload } from './service'
 export const C = createContext(null),
@@ -69,7 +83,7 @@ export function LinkBtn({ children, onClick }) {
     </button>
   )
 }
-export function Modal({ title, kicker, children, close, wide = false }) {
+export function Modal({ title, kicker, children, close, wide = false, intakeLayout = false }) {
   const ref = useRef(null),
     id = useId()
   useEffect(() => {
@@ -95,7 +109,7 @@ export function Modal({ title, kicker, children, close, wide = false }) {
         if (e.target === ref.current) close()
       }}
     >
-      <section className={'modal ' + (wide ? 'wide' : '')}>
+      <section className={'modal ' + (wide ? 'wide' : '') + (intakeLayout ? ' intake-drawer' : '')}>
         <div className="modalhead">
           <div>
             {kicker && <small>{kicker}</small>}
@@ -110,13 +124,16 @@ export function Modal({ title, kicker, children, close, wide = false }) {
     </dialog>
   )
 }
-export function Fields({ fields, values, set }) {
+export function Fields({ fields, values, set, enquiry = false }) {
   const { data, actor } = useCRM()
   const locationId = useId()
   const change = (k, v) =>
     set((old) => {
       const next = { ...old, [k]: v }
-      if (k === 'leadId' && old.leadId !== v) delete next.courseIds
+      if (k === 'leadId' && old.leadId !== v) {
+        delete next.courseIds
+        delete next.admissionsCircumstances
+      }
       if (k === 'org' && v !== old.org) {
         delete next.alsoInternal
         delete next.roleId
@@ -146,7 +163,7 @@ export function Fields({ fields, values, set }) {
         if (f.after && !values[f.after]) return null
         if (f.key === 'alsoInternal' && (!values.org || values.org === internal)) return null
         const suggestions =
-          fields.some((field) => field.key === 'enquiryNotes') &&
+          enquiry &&
           ((f.key === 'currentEducation' && [
             'Secondary school',
             'Higher secondary',
@@ -256,22 +273,15 @@ export function Fields({ fields, values, set }) {
             </fieldset>
           )
         }
-        const section =
-          fields.some((field) => field.key === 'enquiryNotes') &&
-          {
-            name: 'Student information',
-            whatsapp: 'Contact preferences',
-            source: 'Adviser and follow-up',
-          }[f.key]
         return (
           <React.Fragment key={f.key}>
-            {section && <h3 className="span2">{section}</h3>}
             <label
               key={f.key}
               className={['textarea', 'course', 'file'].includes(f.type) ? 'span2' : ''}
             >
-              {f.label}
-              {!f.required && <em>Optional</em>}
+              <span>
+                {f.label} {!f.required && <em>Optional</em>}
+              </span>
               {opts ? (
                 <select
                   aria-label={f.label}
@@ -335,13 +345,87 @@ export function Fields({ fields, values, set }) {
     </div>
   )
 }
+const enquirySteps = [
+  {
+    label: 'Contact',
+    groups: [
+      [UserRound, 'Contact details', ['name', 'email', 'phone', 'whatsapp', 'preference']],
+      [MapPin, 'Home address', ['country', 'state', 'city', 'zipCode', 'address']],
+    ],
+  },
+  {
+    label: 'Study plans',
+    groups: [
+      [
+        GraduationCap,
+        'Study interests',
+        ['currentEducation', 'destination', 'interest', 'enquiryNotes'],
+      ],
+      [
+        ClipboardList,
+        'Personal background',
+        ['nationality', 'birthDate', 'passportNumber', 'married', 'visaRefusal'],
+      ],
+    ],
+  },
+  {
+    label: 'Follow-up',
+    groups: [[CalendarCheck, 'Adviser and follow-up', ['owner', 'source', 'next', 'due']]],
+  },
+]
+function FieldGroup({ icon: Icon, title, children }) {
+  return (
+    <section className="intake-group">
+      <h3>
+        <span>
+          <Icon size={18} aria-hidden="true" />
+        </span>
+        {title}
+      </h3>
+      {children}
+    </section>
+  )
+}
 export function FormDialog({ spec, close }) {
   const [v, set] = useState(spec.initial || {}),
     [busy, b] = useState(false),
     [err, error] = useState('')
+  const [step, setStep] = useState(0)
+  const heading = useRef(null)
+  const { data } = useCRM()
+  const editingGroups = spec.groups
+  const intakeLayout = !!(spec.layout || editingGroups)
+  const enquiry = spec.layout === 'enquiry',
+    application = spec.layout === 'application'
+  function move(next) {
+    error('')
+    setStep(next)
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true })
+      heading.current?.scrollIntoView({ block: 'nearest' })
+    })
+  }
   async function submit(e) {
     e.preventDefault()
     if (busy) return
+    if (enquiry) {
+      for (const [, , keys] of enquirySteps[step].groups) {
+        for (const key of keys) {
+          const field = spec.fields.find((f) => f.key === key)
+          try {
+            validate([field], v)
+          } catch (ex) {
+            error(field.label + ' — ' + ex.message)
+            e.currentTarget.querySelector('[aria-label="' + CSS.escape(field.label) + '"]')?.focus()
+            return
+          }
+        }
+      }
+    }
+    if (enquiry && step < enquirySteps.length - 1) {
+      move(step + 1)
+      return
+    }
     b(true)
     error('')
     try {
@@ -365,7 +449,13 @@ export function FormDialog({ spec, close }) {
     }
   }
   return (
-    <Modal title={spec.title} kicker={spec.kicker} close={() => !busy && close()}>
+    <Modal
+      intakeLayout={intakeLayout}
+      wide={intakeLayout}
+      title={spec.title}
+      kicker={spec.kicker}
+      close={() => !busy && close()}
+    >
       <form
         onSubmit={submit}
         onInvalidCapture={(e) => {
@@ -378,25 +468,116 @@ export function FormDialog({ spec, close }) {
           error(label + ' — ' + field.validationMessage)
         }}
       >
-        <Fields fields={spec.fields} values={v} set={set} />
-        {spec.preview?.(v)}
-        {spec.nextHint && (
-          <div className="nextpreview">
-            <strong>Coming next</strong>
-            <p>{typeof spec.nextHint === 'function' ? spec.nextHint(v) : spec.nextHint}</p>
-          </div>
-        )}
+        <div className={intakeLayout ? 'intake-scroll' : undefined}>
+          {enquiry ? (
+            <>
+              <ol
+                className="intake-progress"
+                aria-label="Enquiry progress"
+                ref={heading}
+                tabIndex={-1}
+              >
+                {enquirySteps.map(({ label }, i) => (
+                  <li
+                    key={label}
+                    aria-current={i === step ? 'step' : undefined}
+                    className={i <= step ? 'reached' : ''}
+                  >
+                    <span>{i < step ? <Check size={14} /> : i + 1}</span>
+                    {label}
+                  </li>
+                ))}
+              </ol>
+              {enquirySteps[step].groups.map(([icon, title, keys]) => (
+                <FieldGroup key={title} icon={icon} title={title}>
+                  <Fields
+                    enquiry
+                    fields={keys.map((k) => spec.fields.find((f) => f.key === k))}
+                    values={v}
+                    set={set}
+                  />
+                </FieldGroup>
+              ))}
+            </>
+          ) : application ? (
+            <>
+              <FieldGroup icon={UserRound} title="Student">
+                <Fields
+                  fields={spec.fields.filter((f) => f.key === 'leadId')}
+                  values={v}
+                  set={set}
+                />
+                {spec.preview?.(v)}
+              </FieldGroup>
+              {v.leadId && (
+                <>
+                  <FieldGroup icon={BookOpen} title="Programme selection">
+                    <ProgrammePicker
+                      key={v.leadId}
+                      courses={data.courses}
+                      cases={data.cases}
+                      leadId={v.leadId}
+                      selected={v.courseIds || []}
+                      change={(courseIds) => set((old) => ({ ...old, courseIds }))}
+                    />
+                  </FieldGroup>
+                  <details className="intake-group intake-optional">
+                    <summary>
+                      Additional admissions circumstances <small>Optional</small>
+                    </summary>
+                    <Fields
+                      fields={spec.fields.filter((f) => f.key === 'admissionsCircumstances')}
+                      values={v}
+                      set={set}
+                    />
+                  </details>
+                </>
+              )}
+            </>
+          ) : editingGroups ? (
+            editingGroups.map(([title, keys], i) => (
+              <FieldGroup key={title} title={title} icon={i === 0 ? ClipboardList : BookOpen}>
+                <Fields
+                  fields={keys.map((k) => spec.fields.find((f) => f.key === k))}
+                  values={v}
+                  set={set}
+                />
+              </FieldGroup>
+            ))
+          ) : (
+            <>
+              <Fields fields={spec.fields} values={v} set={set} />
+              {spec.preview?.(v)}
+            </>
+          )}
+
+          {spec.nextHint && (!enquiry || step === enquirySteps.length - 1) && (
+            <div className="nextpreview">
+              <strong>Coming next</strong>
+              <p>{typeof spec.nextHint === 'function' ? spec.nextHint(v) : spec.nextHint}</p>
+            </div>
+          )}
+        </div>
         {err && (
           <p className="error" role="alert">
             {err}
           </p>
         )}
         <div className="modalfoot">
-          <button type="button" className="secondary" onClick={close} disabled={busy}>
-            Cancel
+          <button
+            type="button"
+            className="secondary"
+            onClick={enquiry && step > 0 ? () => move(step - 1) : close}
+            disabled={busy}
+          >
+            {enquiry && step > 0 ? 'Back' : 'Cancel'}
           </button>
           <button className="primary" disabled={busy || (spec.canSubmit && !spec.canSubmit(v))}>
-            {busy ? 'Saving…' : spec.submit || 'Save changes'}
+            {busy
+              ? 'Saving…'
+              : enquiry && step < enquirySteps.length - 1
+                ? 'Continue to ' + enquirySteps[step + 1].label.toLowerCase()
+                : spec.submit || 'Save changes'}
             <ChevronRight size={16} />
           </button>
         </div>

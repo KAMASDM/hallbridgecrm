@@ -304,6 +304,7 @@ function App() {
       })
     }
     return {
+      layout: 'application',
       title: 'New application',
       kicker: 'University admissions',
       initial: { leadId },
@@ -406,6 +407,7 @@ function App() {
           ]
         : forms[type]
     V({
+      layout: type === 'leads' ? 'enquiry' : undefined,
       title: (type === 'members' ? 'Invite ' : 'New ') + singular[type],
       kicker: titles[type],
       fields,

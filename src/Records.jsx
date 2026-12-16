@@ -513,6 +513,21 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
   const act = (op, fields = [], label = human(op), initial = {}, submit) =>
     form({
       title: label,
+      groups:
+        type === 'leads' && op === 'status' && fields.length
+          ? [
+              ['Enquiry update', ['status', 'reason']],
+              ['Next follow-up', ['next', 'due']],
+            ]
+          : type === 'cases' && op === 'editDraft'
+            ? [
+                [
+                  'Student details',
+                  ['name', 'email', 'phone', 'whatsapp', 'state', 'city', 'preference'],
+                ],
+                ['Programme and requirements', ['courseId', 'admissionsCircumstances']],
+              ]
+            : undefined,
       kicker: r.name || id,
       fields,
       initial,

@@ -84,13 +84,22 @@ try {
     'Phone with country code': '+919123456789',
     'State or union territory': 'Maharashtra',
     City: 'Pune',
-    'Enquiry source': 'Visit',
-    'Course interest': 'Management',
-    'Next action': 'Call',
-    'Follow-up date': '2027-01-04',
   }))
     await form.getByLabel(label, { exact: true }).fill(value)
   assert.equal(await form.getByLabel('Country of residence').inputValue(), 'India')
+  await form.getByRole('button', { name: 'Continue to study plans' }).click()
+  await form.getByLabel('Course interest', { exact: true }).fill('Management')
+  await form.getByRole('button', { name: 'Back', exact: true }).click()
+  assert.equal(
+    await form.getByLabel('Student name', { exact: true }).inputValue(),
+    'Mobile Enquiry',
+  )
+  await form.getByRole('button', { name: 'Continue to study plans' }).click()
+  assert.equal(await form.getByLabel('Course interest', { exact: true }).inputValue(), 'Management')
+  await form.getByRole('button', { name: 'Continue to follow-up' }).click()
+  await form.getByLabel('Enquiry source', { exact: true }).fill('Visit')
+  await form.getByLabel('Next action', { exact: true }).fill('Call')
+  await form.getByLabel('Follow-up date', { exact: true }).fill('2027-01-04')
   await form.getByRole('button', { name: 'Create enquiry' }).click()
   await page.getByRole('button', { name: 'Update enquiry', exact: true }).click()
   await form.getByLabel('Enquiry stage').selectOption('Ready to apply')
@@ -116,6 +125,9 @@ try {
     /Mobile Enquiry/,
   )
   const programmes = form.getByRole('checkbox')
+  await form.getByLabel('Search programmes').fill('no such programme')
+  await form.getByText('No programmes match these filters.').waitFor()
+  await form.getByLabel('Search programmes').fill('')
   await programmes.nth(0).check()
   await programmes.nth(1).check()
   await form.getByRole('button', { name: 'Continue to documents' }).click()
