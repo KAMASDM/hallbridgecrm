@@ -1684,14 +1684,13 @@ dialog::backdrop {
 .stagepath li {padding:12px;border:1px solid var(--line);border-radius:8px}
 .stagepath .current {background:#eee5fc;border-color:#997abd}
 .bottomnav {
-  --sidebar: 226px;
   position: fixed;
   z-index: 2;
-  inset: auto max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(var(--sidebar) + max(12px, env(safe-area-inset-left)));
+  inset: auto max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   width: max-content;
-  max-width: calc(100% - var(--sidebar) - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)));
+  max-width: calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)));
   margin-inline: auto;
-  display: flex;
+  display: none;
   padding: 4px 7px;
   background: linear-gradient(145deg, #fcf9ff, #eee5fa);
   border: 1px solid #d5c5e7;
@@ -1723,18 +1722,19 @@ dialog::backdrop {
 .bottomnav svg {pointer-events: none}
 @media (hover: hover) {.bottomnav button:hover {background: #e5d8ef; color: #42265f}}
 @media (prefers-reduced-motion: no-preference) {.bottomnav button:active svg {transform: scale(.92)}}
-.workspace {padding-bottom:calc(90px + env(safe-area-inset-bottom))}
-.toast {bottom:calc(90px + env(safe-area-inset-bottom))}
+@media screen and (max-width: 900px) {
+  .bottomnav {display: flex}
+  .workspace {padding-bottom: calc(90px + env(safe-area-inset-bottom))}
+  .toast {bottom: calc(90px + env(safe-area-inset-bottom))}
+  .coachhint {--hint-offset: 85px}
+}
 .installapp {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}
 dialog[open] {inset:0 0 0 auto;margin:0;height:100dvh;border-radius:14px 0 0 14px;animation:arrive .2s ease-out}
 dialog .modal, dialog .modal.wide {height:100%;max-height:100dvh;max-width:100vw;border-radius:inherit;padding-bottom:env(safe-area-inset-bottom)}
 @keyframes arrive {from{transform:translateX(100%)}to{transform:translateX(0)}}
-@media(max-width:900px){.bottomnav{--sidebar:0px}}
 @media(max-width:650px){dialog .modal, dialog .modal.wide{width:min(100vw,590px)}}
 @media(prefers-reduced-motion:reduce){dialog[open]{animation:none}}
 @media print{.bottomnav,.backtolist,.installapp{display:none}dialog[open]{position:static;height:auto}}
-@media(min-width:1600px){.bottomnav{--sidebar:245px}}
-@media(min-width:901px) and (max-width:1150px){.bottomnav{--sidebar:196px}}
 
 .coachguide,.journeycoach,.nextpreview,.reportvisual {background:linear-gradient(125deg,#faf6ff,#f4eff9);border:1px solid #e0d3ec;border-radius:14px;padding:18px;margin:0 0 16px}
 .coachheading,.coachbuttons,.guideinstruction,.reportvisual figcaption {display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -1745,7 +1745,7 @@ dialog .modal, dialog .modal.wide {height:100%;max-height:100dvh;max-width:100vw
 .guideinstruction svg,.coachhint svg {flex-shrink:0}
 .coachbuttons {justify-content:flex-start;flex-wrap:wrap}
 .coachbuttons label {font-size:12px}
-.coachhint {position:fixed;z-index:3;right:16px;bottom:calc(85px + env(safe-area-inset-bottom));width:min(360px,calc(100vw - 32px));padding:15px;display:flex;gap:10px;align-items:flex-start;background:#fffaff;border:1px solid #cfbadf;border-radius:16px;box-shadow:0 5px 24px #49325f24}
+.coachhint {position:fixed;z-index:3;right:16px;bottom:calc(var(--hint-offset, 20px) + env(safe-area-inset-bottom));width:min(360px,calc(100vw - 32px));padding:15px;display:flex;gap:10px;align-items:flex-start;background:#fffaff;border:1px solid #cfbadf;border-radius:16px;box-shadow:0 5px 24px #49325f24}
 .coachhint p,.guideinstruction p,.journeycoach p,.nextpreview p {font-size:14px;line-height:1.5;margin:4px 0 8px}
 .nextpreview {margin:4px 20px 14px;font-size:13px}
 .reportfilters {padding:16px;margin-bottom:15px}
