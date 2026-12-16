@@ -89,6 +89,41 @@ assert.equal(
   ).status,
   403,
 )
+const colleague = await actor('colleague@example.test', 'agent', 'north')
+const officer = await actor('officer@example.test', 'officer', 'hallbridge')
+const chatUpload = (
+  await invoke(colleague, {
+    op: 'uploadFile',
+    purpose: 'agency-chat',
+    base64: Buffer.from('team file').toString('base64'),
+    name: 'team.txt',
+  })
+).result
+const message = {
+  type: 'chat',
+  op: 'send',
+  requestId: crypto.randomUUID(),
+  data: { org: 'north', text: 'Team update', file: chatUpload },
+}
+const sent = await invoke(colleague, message)
+assert.ok(sent.result)
+assert.equal((await invoke(colleague, message)).result, sent.result)
+for (const token of [north, colleague, staff]) {
+  const page = await invoke(token, { op: 'chatPage', org: 'north' })
+  assert.equal(page.result.rows[0].text, 'Team update')
+  assert.equal(
+    (await invoke(token, { op: 'chatFile', id: sent.result })).result.base64,
+    Buffer.from('team file').toString('base64'),
+  )
+}
+for (const token of [south, officer]) {
+  assert.ok((await invoke(token, { op: 'chatPage', org: 'north' })).error)
+  assert.ok((await invoke(token, { op: 'chatFile', id: sent.result })).error)
+}
+assert.equal((await invoke(south, { op: 'chatPage', org: 'south' })).result.rows.length, 0)
+console.log(
+  'Agency chat membership, administrator oversight, protected attachments and retry checks passed.',
+)
 const cmd = {
   requestId: crypto.randomUUID(),
   op: 'create',

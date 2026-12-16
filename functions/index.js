@@ -8,7 +8,16 @@ import { projectRow } from './lib/operations.js'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https'
 import { randomUUID, createHash } from 'node:crypto'
-import { command, identity, types, visible, readable, has, must } from './lib/engine.js'
+import {
+  command,
+  chatRoomAccess,
+  identity,
+  types,
+  visible,
+  readable,
+  has,
+  must,
+} from './lib/engine.js'
 import { internal } from './lib/catalog.js'
 import { hrTypes } from './lib/forms.js'
 initializeApp()
@@ -81,8 +90,8 @@ const repo = (txn) => {
 }
 function fileRefs(obj) {
   if (!obj || typeof obj !== 'object') return []
-  if (typeof obj.path === 'string' && typeof obj.name === 'string') return [obj]
-  return Object.values(obj).flatMap(fileRefs)
+  const nested = Object.values(obj).flatMap(fileRefs)
+  return typeof obj.path === 'string' && typeof obj.name === 'string' ? [obj, ...nested] : nested
 }
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 export const evidence = onRequest({ region: 'asia-south1', maxInstances: 10 }, async (req, res) => {
@@ -208,6 +217,23 @@ export const workspace = onCall(
         a = await session(db),
         t = data.type
       if (data.op === 'session') return a
+      if (data.op === 'chatPage') {
+        must(chatRoomAccess(a, data.org), 'Room unavailable')
+        let query = coll('chat')
+          .where('org', '==', data.org)
+          .orderBy(FieldPath.documentId(), 'desc')
+        if (data.before) query = query.startAfter(String(data.before))
+        else if (data.latest && (await query.limit(1).get()).docs[0]?.id === data.latest)
+          return { unchanged: true }
+        const page = await query.limit(41).get()
+        return { rows: page.docs.slice(0, 40).map((d) => d.data()), more: page.size > 40 }
+      }
+      if (data.op === 'chatFile') {
+        const message = await db.get('chat', data.id)
+        must(message?.file && chatRoomAccess(a, message.org), 'Attachment unavailable')
+        const [bytes] = await getStorage().bucket().file(message.file.path).download()
+        return { base64: bytes.toString('base64') }
+      }
       if (data.op === 'report') {
         must(has(a, 'reports'))
         return buildReport(a, db, data.options)
@@ -244,9 +270,10 @@ export const workspace = onCall(
       }
       if (data.op === 'uploadFile') {
         must(
-          ['upload', 'progress', 'offer', 'hr', 'hrDocs', 'agencies', 'messages'].some((p) =>
-            has(a, p),
-          ),
+          (data.purpose === 'agency-chat' && a.org !== internal) ||
+            ['upload', 'progress', 'offer', 'hr', 'hrDocs', 'agencies', 'messages'].some((p) =>
+              has(a, p),
+            ),
         )
         const buffer = Buffer.from(data.base64, 'base64')
         must(buffer.length > 0 && buffer.length <= 8 * 1024 * 1024, 'Files must be 8 MB or smaller')
@@ -265,7 +292,7 @@ export const workspace = onCall(
         return { path, name: String(data.name).slice(0, 250) }
       }
       if (data.op === 'download') {
-        must(types.includes(t))
+        must(types.includes(t) && t !== 'chat')
         const row = await db.get(t, data.id)
         must(
           row &&

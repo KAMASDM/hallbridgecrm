@@ -40,6 +40,8 @@ import { InstallApp } from './InstallApp'
 import { Dashboard } from './Dashboard'
 import { Guidance } from './Guidance'
 import { samplePeople } from './sample'
+import AgencyChat from './AgencyChat'
+import { chatAdmin } from '../functions/lib/engine.js'
 import Reports from './Reports'
 import { RecordList, Record, Composer, singular } from './Records'
 const groups = [
@@ -57,6 +59,7 @@ const groups = [
     [
       ['agencies', 'Partner agencies', Building2, 'agencies'],
       ['messages', 'Communications', MessagesSquare, 'messages'],
+      ['chat', 'Agency chat', MessagesSquare],
     ],
   ],
   [
@@ -192,15 +195,17 @@ function App() {
     .map(([g, links]) => [
       g,
       links.filter(([key, , , p]) =>
-        key === 'agencies' && actor.org !== internal
-          ? true
-          : key === 'hr'
-            ? hrAccess(actor) || allowed('self')
-            : key === 'settings'
-              ? ['catalogue', 'audit', 'retention', 'assess', 'approve', 'scheduleReports'].some(
-                  allowed,
-                )
-              : !p || allowed(p),
+        key === 'chat'
+          ? actor.org !== internal || chatAdmin(actor)
+          : key === 'agencies' && actor.org !== internal
+            ? true
+            : key === 'hr'
+              ? hrAccess(actor) || allowed('self')
+              : key === 'settings'
+                ? ['catalogue', 'audit', 'retention', 'assess', 'approve', 'scheduleReports'].some(
+                    allowed,
+                  )
+                : !p || allowed(p),
       ),
     ])
     .filter((g) => g[1].length)
@@ -452,6 +457,8 @@ function App() {
               )
             ) : current === 'home' ? (
               <Dashboard />
+            ) : current === 'chat' ? (
+              <AgencyChat />
             ) : current === 'reports' ? (
               <Reports />
             ) : type === 'retention' ? (

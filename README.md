@@ -99,3 +99,7 @@ The production catalogue starts empty. Enter the YSJ-approved programme/intake c
 Pushes to `main` run the GitHub Actions Hosting workflow. It runs the tests, builds with the site's public Firebase web configuration, and deploys `dist` to the live site. The workflow authenticates through Google Workload Identity Federation. Functions and Firebase rules use the separate deployment commands above.
 
 The sign-in photograph is by [Pixabay on Pexels](https://www.pexels.com/photo/people-throwing-graduation-caps-267885/).
+
+## Agency chat
+
+Open **Relationships → Agency chat**, or **More → Agency chat** on mobile. Active agency staff share one room with colleagues at their agency. Staff can send text or attach one file of up to 8 MB per message. Image previews support PNG, JPEG, GIF and WebP. The Hallbridge Administrator can select any agency room and read its messages and attachments. Rooms refresh while open and support loading earlier messages. Live attachments are stored in private Firebase Storage and retrieved through an authenticated workspace request.

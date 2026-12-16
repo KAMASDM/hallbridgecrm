@@ -13,6 +13,7 @@ const paths = {
   agent: ['cases', 'tasks', 'messages'],
 }
 const instructions = {
+  chat: 'Open your agency’s conversation to send a message or attach a file. System administrators can review agency rooms.',
   home: 'Use the overview to find outstanding work. Select a student name to open their dashboard.',
   access:
     'Open Roles to review permissions. In Team members, invite a colleague with their work email and assign a role.',

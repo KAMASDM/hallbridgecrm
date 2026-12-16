@@ -3,7 +3,14 @@ import { reporting } from '../functions/lib/reporting.js'
 import { initializeApp } from 'firebase/app'
 import { getAuth, connectAuthEmulator } from 'firebase/auth'
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions'
-import { command, identity, types, visible, readable } from '../functions/lib/engine.js'
+import {
+  command,
+  chatRoomAccess,
+  identity,
+  types,
+  visible,
+  readable,
+} from '../functions/lib/engine.js'
 import { projectRow } from '../functions/lib/operations.js'
 import { sample, samplePeople, SAMPLE_KEY, adminEmail } from './sample'
 const env = import.meta.env
@@ -91,7 +98,7 @@ export async function load() {
       Object.fromEntries(
         types.map((t) => [
           t,
-          data[t]
+          (t === 'chat' ? [] : data[t])
             .filter((r) => visible(actor, t, r) || (t === 'agencies' && r.id === actor.org))
             .map((r) => projectRow(actor, t, r)),
         ]),
@@ -144,7 +151,7 @@ function localFiles() {
   })
 }
 const stagedFiles = new WeakMap()
-export async function upload(file) {
+export async function upload(file, purpose = '') {
   if (file.size > 8388608 || !file.size)
     throw Error(file.name + ' must be between 1 byte and 8 MB.')
   if (demoMode()) {
@@ -168,7 +175,7 @@ export async function upload(file) {
     r.onerror = () => rej(new Error('Could not read ' + file.name + '. Choose the file again.'))
     r.readAsDataURL(file)
   })
-  const stored = await call({ op: 'uploadFile', base64: data, name: file.name })
+  const stored = await call({ op: 'uploadFile', base64: data, name: file.name, purpose })
   stagedFiles.set(file, { uid, stored, expires: Date.now() + 60 * 60 * 1000 })
   return stored
 }
@@ -209,4 +216,34 @@ export async function getReport(options) {
     ),
     options,
   )
+}
+
+export async function chatPage(org, before, latest) {
+  if (!demoMode())
+    return call({ op: 'chatPage', org, before: before || null, latest: latest || null })
+  const { data, db } = sampleDb(),
+    actor = await identity(db, demoUser())
+  if (!chatRoomAccess(actor, org)) throw Error('Room unavailable')
+  const rows = data.chat
+    .filter((m) => m.org === org && (!before || m.id < before))
+    .sort((a, b) => b.id.localeCompare(a.id))
+  if (latest && !before && rows[0]?.id === latest) return { unchanged: true }
+  return { rows: rows.slice(0, 40), more: rows.length > 40 }
+}
+export async function chatBlob(message) {
+  if (!demoMode()) {
+    const result = await call({ op: 'chatFile', id: message.id })
+    return new Blob([Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0))])
+  }
+  const { db } = sampleDb(),
+    actor = await identity(db, demoUser()),
+    row = await db.get('chat', message.id)
+  if (!row?.file || !chatRoomAccess(actor, row.org)) throw Error('Attachment unavailable')
+  const files = await localFiles()
+  return new Promise((resolve, reject) => {
+    const request = files.transaction('files').objectStore('files').get(row.file.path)
+    request.onsuccess = () =>
+      request.result ? resolve(request.result) : reject(Error('File unavailable'))
+    request.onerror = () => reject(request.error)
+  })
 }

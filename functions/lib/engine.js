@@ -25,6 +25,7 @@ import { forms, hrTypes } from './forms.js'
 export const types = [
   ...Object.keys(forms),
   'messages',
+  'chat',
   'audit',
   'notes',
   'flags',
@@ -70,7 +71,15 @@ const createRights = {
   courses: 'catalogue',
   offerTemplates: 'catalogue',
 }
+export const chatAdmin = (a) => a.org === internal && a.roleId === 'administrator'
+export const chatRoomAccess = (a, org) =>
+  typeof org === 'string' &&
+  !!org &&
+  org !== internal &&
+  !org.includes('/') &&
+  (a.org === org || chatAdmin(a))
 export function readable(a, t) {
+  if (t === 'chat') return false // Loaded one room at a time through chatPage.
   if (t === 'agencies' && a.org !== internal) return true
   if (t === 'offerTemplates') return has(a, 'catalogue') || has(a, 'offer')
   if (t === 'controls')
@@ -85,6 +94,7 @@ export function readable(a, t) {
   return has(a, readRights[t])
 }
 export function visible(a, t, r) {
+  if (t === 'chat') return chatRoomAccess(a, r.org)
   if (t === 'agencies' && a.org !== internal) return r.id === a.org
   if (!scope(a, r) && t !== 'courses') return false
   if (t === 'notes') return readable(a, t)
@@ -211,6 +221,17 @@ export async function command(db, a, c, now, id, approved = false) {
   const audit = (event, ref) =>
     make('audit', { name: event, reference: ref, actor, email: a.email })
   const event = (action, data) => ({ action, at: now, actor, actorEmail: a.email, ...data })
+  if (type === 'chat') {
+    must(c.op === 'send' && a.org !== internal && input.org === a.org, 'Select your agency chat')
+    const text = typeof input.text === 'string' ? input.text.trim() : ''
+    must(text.length <= 4000 && (text || input.file), 'Enter a message or select an attachment')
+    const attachment = validate(
+      [{ key: 'file', type: 'file', label: 'Attachment', required: false }],
+      input,
+    )
+    // The timestamp prefix permits indexed cursor pagination within a room.
+    return make(type, { text, ...attachment, sender: a.name }, now + '_' + id()).id
+  }
   const read = async (t, key) => {
     must(typeof key === 'string' && key.length <= 320 && !key.includes('/'), 'Invalid reference')
     const r = await db.get(t, key)
