@@ -93,10 +93,28 @@ try {
   assert.equal(await form.getByLabel('Country of residence').inputValue(), 'India')
   await form.getByRole('button', { name: 'Create enquiry' }).click()
   await page.getByRole('button', { name: 'Update enquiry', exact: true }).click()
-  await form.getByLabel('Enquiry stage').selectOption('Applied')
+  await form.getByLabel('Enquiry stage').selectOption('Ready to apply')
   await form.getByLabel('Notes or closure reason').fill('Registered for university applications')
   await form.getByRole('button', { name: 'Save changes' }).click()
-  await page.getByRole('button', { name: 'Start application', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Update enquiry' }).waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.locator('nav').getByRole('button', { name: 'Applications', exact: true }).click()
+  await page.getByRole('button', { name: 'New application', exact: true }).click()
+  assert.equal(
+    await form
+      .getByLabel('Applied enquiry')
+      .getByRole('option', { name: /Mobile Enquiry/ })
+      .count(),
+    0,
+  )
+  await form.getByRole('button', { name: 'Process a ready enquiry' }).click()
+  await form.getByRole('button', { name: 'Mark as Applied and continue' }).click()
+  await form.getByLabel('Applied enquiry').waitFor()
+  assert.match(
+    await form.getByLabel('Applied enquiry').locator('option:checked').textContent(),
+    /Mobile Enquiry/,
+  )
   const programmes = form.getByRole('checkbox')
   await programmes.nth(0).check()
   await programmes.nth(1).check()

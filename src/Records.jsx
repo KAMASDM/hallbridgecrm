@@ -523,7 +523,14 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
               data.controls.some((c) => c.operation === op && c.secondReview === 'Required')
                 ? 'A different authorised officer reviews the request before the stage changes.'
                 : afterAction(op, r, v)
-          : undefined,
+          : type === 'leads' && op === 'status'
+            ? (values) =>
+                values.status === 'Ready to apply'
+                  ? 'Once the student registers, open Applications → New application and select Process a ready enquiry.'
+                  : values.status === 'Applied'
+                    ? 'After saving, this student appears in the Applied enquiry dropdown in New application.'
+                    : 'Record the conversation and the next follow-up.'
+            : undefined,
       save: (d) => command(type, op, d, r),
     })
   const status = (s, fields = []) => act('status', fields, s, { status: s }, s)

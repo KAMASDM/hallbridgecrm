@@ -264,70 +264,124 @@ function App() {
     )
     return id
   }
-  const create = (type, leadId = '') => {
-    if (type === 'cases') {
-      const enquiries = data.leads
-        .filter(appliedEnquiry)
-        .sort((a, b) => a.name.localeCompare(b.name))
+  function applicationForm(leadId) {
+    const enquiries = data.leads.filter(appliedEnquiry).sort((a, b) => a.name.localeCompare(b.name))
+    const ready = allowed('leads')
+      ? data.leads
+          .filter((r) => r.status === 'Ready to apply' && !r.caseId && !r.closed && !r.disposed)
+          .sort((a, b) => a.name.localeCompare(b.name))
+      : []
+    function confirmReady() {
       V({
-        title: 'New application',
+        title: 'Confirm student registration',
         kicker: 'University admissions',
-        initial: { leadId },
         fields: [
           field(
             'leadId',
-            'Applied enquiry',
+            'Ready enquiry',
             'select',
-            enquiries.map((r) => [r.id, r.name + ' · ' + (r.email || r.id)]),
+            ready.map((r) => [r.id, r.name + ' · ' + (r.email || r.id)]),
           ),
-          {
-            ...field('courseIds', 'University programmes and intakes', 'courses'),
-            after: 'leadId',
-          },
-          { ...forms.cases.find((f) => f.key === 'admissionsCircumstances'), after: 'leadId' },
         ],
-        nextHint: enquiries.length
-          ? 'Your selection uses the existing student record. Continue to upload the documents required for each programme.'
-          : 'No Applied enquiries are available. An adviser can mark an enquiry as Applied in the enquiries workspace.',
-        submit: 'Continue to documents',
-        canSubmit: (v) => !!v.leadId && !!v.courseIds?.length,
-        preview: (v) => {
-          const lead = enquiries.find((row) => row.id === v.leadId)
-          if (!lead)
-            return !enquiries.length && allowed('leads') ? (
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  V(null)
-                  O(null)
-                  nav('leads')
-                }}
-              >
-                Open enquiries
-              </button>
-            ) : null
-          const available = data.courses.some(
-            (c) =>
-              c.status === 'Active' &&
-              !data.cases.some(
-                (app) => !app.disposed && app.leadId === lead.id && app.courseId === c.id,
-              ),
+        initial: { leadId: ready.length === 1 ? ready[0].id : '' },
+        nextHint:
+          'Confirm once the student has registered. This changes the enquiry status to Applied and selects the student on the application form.',
+        submit: 'Mark as Applied and continue',
+        save: async ({ leadId }) => {
+          const lead = ready.find((r) => r.id === leadId)
+          await command(
+            'leads',
+            'status',
+            {
+              status: 'Applied',
+              next: 'Select university programmes',
+              reason: 'Student registration confirmed',
+            },
+            lead,
           )
-          return (
-            <p className="notice">
-              {available
-                ? [lead.name, lead.phone, lead.destination].filter(Boolean).join(' · ')
-                : 'No additional active programmes are available for this enquiry.'}
-            </p>
-          )
-        },
-        save: async (d) => {
-          const id = await command('cases', 'create', d)
-          O(null)
-          nav('student/' + id + '/documents')
+          V({ kind: 'application', leadId })
         },
       })
+    }
+    return {
+      title: 'New application',
+      kicker: 'University admissions',
+      initial: { leadId },
+      fields: [
+        field(
+          'leadId',
+          'Applied enquiry',
+          'select',
+          enquiries.map((r) => [r.id, r.name + ' · ' + (r.email || r.id)]),
+        ),
+        {
+          ...field('courseIds', 'University programmes and intakes', 'courses'),
+          after: 'leadId',
+        },
+        { ...forms.cases.find((f) => f.key === 'admissionsCircumstances'), after: 'leadId' },
+      ],
+      nextHint: enquiries.length
+        ? 'Your selection uses the existing student record. Continue to upload the documents required for each programme.'
+        : ready.length
+          ? 'After confirming registration, choose a university programme and continue to documents.'
+          : 'No Applied enquiries are available. An adviser can mark an enquiry as Applied in the enquiries workspace.',
+      submit: 'Continue to documents',
+      canSubmit: (v) => !!v.leadId && !!v.courseIds?.length,
+      preview: (v) => {
+        const lead = enquiries.find((row) => row.id === v.leadId)
+        if (!lead && ready.length)
+          return (
+            <div className="nextpreview">
+              <strong>
+                {ready.length === 1
+                  ? '1 enquiry is ready to apply'
+                  : ready.length + ' enquiries are ready to apply'}
+              </strong>
+              <p>Confirm registration to move a ready enquiry into the Applied list.</p>
+              <button type="button" className="secondary" onClick={confirmReady}>
+                Process a ready enquiry
+              </button>
+            </div>
+          )
+        if (!lead)
+          return !enquiries.length && allowed('leads') ? (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                V(null)
+                O(null)
+                nav('leads')
+              }}
+            >
+              Open enquiries
+            </button>
+          ) : null
+        const available = data.courses.some(
+          (c) =>
+            c.status === 'Active' &&
+            !data.cases.some(
+              (app) => !app.disposed && app.leadId === lead.id && app.courseId === c.id,
+            ),
+        )
+        return (
+          <p className="notice">
+            {available
+              ? [lead.name, lead.phone, lead.destination].filter(Boolean).join(' · ')
+              : 'No additional active programmes are available for this enquiry.'}
+          </p>
+        )
+      },
+      save: async (d) => {
+        const id = await command('cases', 'create', d)
+        O(null)
+        nav('student/' + id + '/documents')
+      },
+    }
+  }
+  const create = (type, leadId = '') => {
+    if (type === 'cases') {
+      V({ kind: 'application', leadId })
       return
     }
     const fields =
@@ -574,7 +628,13 @@ function App() {
         </main>
       </div>
       {record && <Record key={record.type + record.id} {...record} close={() => O(null)} />}
-      {spec && <FormDialog spec={spec} close={() => V(null)} />}
+      {spec && (
+        <FormDialog
+          key={spec.kind || spec.title}
+          spec={spec.kind === 'application' ? applicationForm(spec.leadId) : spec}
+          close={() => V(null)}
+        />
+      )}
       {composeDialog && <Composer {...composeDialog} close={() => CP(null)} />}
       {utility && (
         <Modal title={utility} close={() => J('')}>
