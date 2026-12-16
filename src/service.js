@@ -1,3 +1,4 @@
+import { chatContext, presentChat } from '../functions/lib/chat.js'
 import { baseRoles, internal } from '../functions/lib/catalog'
 import { reporting } from '../functions/lib/reporting.js'
 import { initializeApp } from 'firebase/app'
@@ -218,30 +219,50 @@ export async function getReport(options) {
   )
 }
 
-export async function chatPage(org, before, latest) {
+export async function chatPage(org, before, latest, caseId = '', revision = '') {
   if (!demoMode())
-    return call({ op: 'chatPage', org, before: before || null, latest: latest || null })
+    return call({
+      op: 'chatPage',
+      org,
+      before: before || null,
+      latest: latest || null,
+      caseId,
+      revision,
+    })
   const { data, db } = sampleDb(),
-    actor = await identity(db, demoUser())
-  if (!chatRoomAccess(actor, org)) throw Error('Room unavailable')
-  const rows = data.chat
-    .filter((m) => m.org === org && (!before || m.id < before))
+    actor = await identity(db, demoUser()),
+    ctx = await chatContext(db, actor, org, caseId)
+  const board = await db.get('chatBoards', ctx.key)
+  const rows = data[ctx.type]
+    .filter((m) => m.org === org && (m.caseId || '') === caseId && (!before || m.id < before))
     .sort((a, b) => b.id.localeCompare(a.id))
-  if (latest && !before && rows[0]?.id === latest) return { unchanged: true }
-  return { rows: rows.slice(0, 40), more: rows.length > 40 }
+  if (latest && !before && rows[0]?.id === latest && revision === (board?.revision || ''))
+    return { unchanged: true }
+  return {
+    rows: rows.slice(0, 40).map((m) => presentChat(m, ctx)),
+    more: rows.length > 40,
+    revision: board?.revision || '',
+    pins: data[ctx.type]
+      .filter((m) => board?.pins.includes(m.id))
+      .map((m) => presentChat(m, ctx))
+      .filter((m) => m.file),
+  }
 }
 export async function chatBlob(message) {
   if (!demoMode()) {
-    const result = await call({ op: 'chatFile', id: message.id })
+    const result = await call({ op: 'chatFile', id: message.id, caseId: message.caseId || '' })
     return new Blob([Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0))])
   }
   const { db } = sampleDb(),
     actor = await identity(db, demoUser()),
-    row = await db.get('chat', message.id)
-  if (!row?.file || !chatRoomAccess(actor, row.org)) throw Error('Attachment unavailable')
+    row = await db.get(message.caseId ? 'applicationChat' : 'chat', message.id)
+  if (!row) throw Error('Attachment unavailable')
+  const ctx = await chatContext(db, actor, row.org, row.caseId)
+  const file = ctx.app ? ctx.files.get(row.source)?.file : row.file
+  if (!file) throw Error('Attachment unavailable')
   const files = await localFiles()
   return new Promise((resolve, reject) => {
-    const request = files.transaction('files').objectStore('files').get(row.file.path)
+    const request = files.transaction('files').objectStore('files').get(file.path)
     request.onsuccess = () =>
       request.result ? resolve(request.result) : reject(Error('File unavailable'))
     request.onerror = () => reject(request.error)

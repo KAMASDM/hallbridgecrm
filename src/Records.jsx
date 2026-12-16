@@ -1,3 +1,5 @@
+import { Room as ApplicationChatRoom } from './AgencyChat'
+import { chatAdmin } from '../functions/lib/engine.js'
 import { nextStep, afterAction } from './nextStep'
 import { studentHistory } from './studentHistory'
 import CourseImport from './CourseImport'
@@ -877,6 +879,9 @@ export function Record({ type, id, close }) {
             ? ['Reviews']
             : []),
           ...(allowed('messages') ? ['Communications'] : []),
+          ...(!r.disposed && r.org !== internal && (chatAdmin(actor) || r.org === actor.org)
+            ? ['Application chat']
+            : []),
           ...(actor.org === internal && allowed('admissions')
             ? ['Admission estimate', 'Internal notes']
             : []),
@@ -1283,6 +1288,16 @@ export function Record({ type, id, close }) {
           )}
         {tab === 'Admission estimate' && <AdmissionEstimate record={r} />}
         {tab === 'Internal notes' && <StageThreads record={r} notes={notes} />}
+        {tab === 'Application chat' && (
+          <ApplicationChatRoom
+            key={r.id}
+            org={r.org}
+            name={r.name + ' · ' + r.id}
+            admin={chatAdmin(actor)}
+            app={r}
+            actor={actor}
+          />
+        )}
         {tab === 'Communications' && btn('Compose message', () => compose(type, r))}
         {tab === 'Communications' &&
           (linked.length ? (

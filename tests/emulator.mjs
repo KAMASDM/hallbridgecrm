@@ -192,6 +192,66 @@ const up = {
 }
 assert.ok((await invoke(south, up)).error)
 assert.equal((await invoke(north, up)).result, id)
+const inCase = (op, data, extra = {}) => ({
+  type: 'chat',
+  op,
+  requestId: crypto.randomUUID(),
+  data: { org: 'north', caseId: id, ...data },
+  ...extra,
+})
+const share = await invoke(
+  colleague,
+  inCase('send', { source: JSON.stringify(['Passport', 0, attachment.result.path]) }),
+)
+assert.ok(share.result)
+const chatVersionCount = async () =>
+  (await fs.doc('hb_cases/' + id).get()).data().docs.Passport.versions.length
+assert.equal(await chatVersionCount(), 1)
+assert.ok(
+  (
+    await invoke(
+      colleague,
+      inCase('organize', { pin: true, tags: ['Passport'] }, { id: share.result }),
+    )
+  ).result,
+)
+const thread = await invoke(staff, { op: 'chatPage', org: 'north', caseId: id })
+assert.equal(thread.result.pins[0].file.name, 'proof.txt')
+assert.deepEqual(thread.result.pins[0].tags, ['Passport'])
+assert.ok((await invoke(south, { op: 'chatPage', org: 'north', caseId: id })).error)
+assert.ok((await invoke(south, { op: 'chatFile', id: share.result, caseId: id })).error)
+assert.equal(
+  (await invoke(colleague, { op: 'chatFile', id: share.result, caseId: id })).result.base64,
+  Buffer.from('student evidence').toString('base64'),
+)
+await fs
+  .doc('hb_roles/chat-reader')
+  .set({ id: 'chat-reader', org: 'north', name: 'Application reader', grants: ['admissions'] })
+const chatReader = await actor('chat-reader@example.test', 'chat-reader', 'north')
+const restricted = await invoke(chatReader, { op: 'chatPage', org: 'north', caseId: id })
+assert.equal(restricted.result.rows.find((m) => m.id === share.result).restricted, true)
+assert.equal(restricted.result.pins.length, 0)
+assert.ok((await invoke(chatReader, { op: 'chatFile', id: share.result, caseId: id })).error)
+assert.ok(
+  (
+    await invoke(
+      chatReader,
+      inCase('send', { source: JSON.stringify(['Passport', 0, attachment.result.path]) }),
+    )
+  ).error,
+)
+const card = await invoke(north, inCase('send', { form: 'upload' }))
+assert.ok(card.result)
+const caseUpload = inCase('caseAction', {
+  action: 'upload',
+  values: { document: 'Passport', file: attachment.result },
+})
+assert.ok((await invoke(north, caseUpload)).result)
+assert.equal((await invoke(north, caseUpload)).result, (await invoke(north, caseUpload)).result)
+assert.equal(await chatVersionCount(), 2)
+console.log(
+  'Application threads, scoped downloads, pins, tags, forms and share-without-copy checks passed.',
+)
 const draft = (await invoke(north, { op: 'list', type: 'cases' })).result.rows[0]
 for (const document of draft.required.filter((k) => k !== 'Passport'))
   assert.equal(

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { CaseTools, FileMarks, FormCard } from './ChatTools'
 import { Paperclip, Send, MessageCircle } from 'lucide-react'
 import { useCRM } from './ui'
 import { chatPage, chatBlob, run, upload } from './service'
@@ -65,7 +66,10 @@ function Attachment({ message }) {
   )
 }
 
-function Room({ org, name, admin, actor }) {
+export function Room({ org, name, admin, actor, app }) {
+  const caseId = app?.id || ''
+  const [pins, setPins] = useState([]),
+    revision = useRef('')
   const [rows, setRows] = useState([]),
     [more, setMore] = useState(false),
     [loading, setLoading] = useState(true),
@@ -96,13 +100,15 @@ function Room({ org, name, admin, actor }) {
       try {
         if (document.hidden || paging.current) return
         const latest = checks++ % 12 === 0 ? null : history.current[0]?.id
-        const page = await chatPage(org, null, latest)
+        const page = await chatPage(org, null, latest, caseId, revision.current)
         if (!active || paging.current || page.unchanged) return
-        const old = history.current
+        const old = revision.current === page.revision ? history.current : []
+        revision.current = page.revision
+        setPins(page.pins || [])
         const extendsOld =
           page.rows.some((r) => r.id === old[0]?.id) || old.some((r) => r.id === page.rows[0]?.id)
         const next = extendsOld
-          ? [...new Map([...page.rows, ...old].map((r) => [r.id, r])).values()].sort((a, b) =>
+          ? [...new Map([...old, ...page.rows].map((r) => [r.id, r])).values()].sort((a, b) =>
               b.id.localeCompare(a.id),
             )
           : page.rows
@@ -118,6 +124,8 @@ function Room({ org, name, admin, actor }) {
       } catch (e) {
         if (active) {
           setRows([])
+          setPins([])
+          revision.current = ''
           history.current = []
           setMore(false)
           setRoomError(e.message)
@@ -132,12 +140,12 @@ function Room({ org, name, admin, actor }) {
       active = false
       clearTimeout(timer)
     }
-  }, [org, tick])
+  }, [org, caseId, tick])
   async function earlier() {
     paging.current = true
     setOlder(true)
     try {
-      const page = await chatPage(org, rows.at(-1).id)
+      const page = await chatPage(org, rows.at(-1).id, null, caseId)
       if (!mounted.current) return
       const height = feed.current.scrollHeight
       history.current = [...history.current, ...page.rows]
@@ -154,6 +162,11 @@ function Room({ org, name, admin, actor }) {
       if (mounted.current) setOlder(false)
     }
   }
+  const changed = () => reload((n) => n + 1)
+  async function organize(id, patch) {
+    await run({ type: 'chat', op: 'organize', id, data: { org, caseId, ...patch } })
+    changed()
+  }
   async function send(e) {
     e.preventDefault()
     if (busy || (!text.trim() && !file)) return
@@ -164,12 +177,12 @@ function Room({ org, name, admin, actor }) {
       await run({
         type: 'chat',
         op: 'send',
-        data: { org, text: text.trim(), ...(attachment ? { file: attachment } : {}) },
+        data: { org, caseId, text: text.trim(), ...(attachment ? { file: attachment } : {}) },
       })
       if (mounted.current) {
         setText('')
         setFile(null)
-        input.current.value = ''
+        if (input.current) input.current.value = ''
         stick.current = true
         reload((n) => n + 1)
       }
@@ -190,6 +203,17 @@ function Room({ org, name, admin, actor }) {
           </small>
         </div>
       </header>
+      {pins.length > 0 && (
+        <details className="chatpins">
+          <summary>Pinned documents ({pins.length})</summary>
+          {pins.map((m) => (
+            <div key={m.id}>
+              <Attachment message={m} />
+              <FileMarks message={m} pinned admin={admin} change={organize} />
+            </div>
+          ))}
+        </details>
+      )}
       <div
         ref={feed}
         className="chatfeed"
@@ -225,7 +249,22 @@ function Room({ org, name, admin, actor }) {
               </time>
             </div>
             {m.text && <p>{m.text}</p>}
-            {m.file && <Attachment message={m} />}
+            {m.form && app && (
+              <FormCard message={m} app={app} actor={actor} admin={admin} changed={changed} />
+            )}
+            {m.documentLabel && <small>{m.documentLabel}</small>}
+            {m.restricted && <small>Document access restricted</small>}
+            {m.file && (
+              <>
+                <Attachment message={m} />
+                <FileMarks
+                  message={m}
+                  pinned={pins.some((p) => p.id === m.id)}
+                  admin={admin}
+                  change={organize}
+                />
+              </>
+            )}
           </article>
         ))}
       </div>
@@ -239,6 +278,7 @@ function Room({ org, name, admin, actor }) {
           {error}
         </p>
       )}
+      {app && !admin && <CaseTools app={app} actor={actor} changed={changed} />}
       {!admin && (
         <form className="chatcompose" onSubmit={send}>
           <textarea
@@ -250,27 +290,29 @@ function Room({ org, name, admin, actor }) {
             onChange={(e) => setText(e.target.value)}
           />
           <div>
-            <label className="secondary">
-              <Paperclip size={16} />
-              Attach file
-              <input
-                ref={input}
-                type="file"
-                disabled={busy}
-                onChange={(e) => {
-                  const chosen = e.target.files[0]
-                  if (chosen && (!chosen.size || chosen.size > 8388608)) {
-                    setError('Choose a non-empty file up to 8 MB.')
-                    input.current.value = ''
-                    setFile(null)
-                  } else {
-                    setFile(chosen)
-                    setError('')
-                  }
-                }}
-              />
-            </label>
-            <small>{file ? file.name : 'Up to 8 MB'}</small>
+            {!app && (
+              <label className="secondary">
+                <Paperclip size={16} />
+                Attach file
+                <input
+                  ref={input}
+                  type="file"
+                  disabled={busy}
+                  onChange={(e) => {
+                    const chosen = e.target.files[0]
+                    if (chosen && (!chosen.size || chosen.size > 8388608)) {
+                      setError('Choose a non-empty file up to 8 MB.')
+                      if (input.current) input.current.value = ''
+                      setFile(null)
+                    } else {
+                      setFile(chosen)
+                      setError('')
+                    }
+                  }}
+                />
+              </label>
+            )}
+            {!app && <small>{file ? file.name : 'Up to 8 MB'}</small>}
             {file && (
               <button
                 type="button"
@@ -278,7 +320,7 @@ function Room({ org, name, admin, actor }) {
                 disabled={busy}
                 onClick={() => {
                   setFile(null)
-                  input.current.value = ''
+                  if (input.current) input.current.value = ''
                 }}
               >
                 Remove
@@ -300,8 +342,11 @@ export default function AgencyChat() {
   const rooms = data.agencies
     .filter((g) => admin || g.id === actor.org)
     .sort((a, b) => a.name.localeCompare(b.name))
-  const [selected, choose] = useState('')
+  const [selected, choose] = useState(''),
+    [caseId, selectCase] = useState('')
   const room = rooms.find((r) => r.id === selected) || rooms[0]
+  const apps = data.cases.filter((a) => !a.disposed && a.org === room?.id),
+    app = apps.find((a) => a.id === caseId)
   return (
     <>
       <div className="pagehead">
@@ -314,7 +359,13 @@ export default function AgencyChat() {
         {admin && !!rooms.length && (
           <label>
             Agency room
-            <select value={room.id} onChange={(e) => choose(e.target.value)}>
+            <select
+              value={room.id}
+              onChange={(e) => {
+                choose(e.target.value)
+                selectCase('')
+              }}
+            >
               {rooms.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}
@@ -324,11 +375,25 @@ export default function AgencyChat() {
           </label>
         )}
       </div>
+      {room && (
+        <label className="chatcontext">
+          Conversation
+          <select value={app?.id || ''} onChange={(e) => selectCase(e.target.value)}>
+            <option value="">General agency chat</option>
+            {apps.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} · {a.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {room ? (
         <Room
-          key={actor.email + room.id}
+          key={actor.email + room.id + (app?.id || '')}
+          app={app}
           org={room.id}
-          name={room.name}
+          name={app ? app.name + ' · ' + app.id : room.name}
           actor={actor}
           admin={admin}
         />

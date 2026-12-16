@@ -1,3 +1,4 @@
+import { chatContext, presentChat } from './lib/chat.js'
 import { moveDate, reportPeriod, reportMessage } from './lib/schedules.js'
 import { hrAccess, hrCan } from './lib/people.js'
 import { reporting } from './lib/reporting.js'
@@ -219,19 +220,38 @@ export const workspace = onCall(
       if (data.op === 'session') return a
       if (data.op === 'chatPage') {
         must(chatRoomAccess(a, data.org), 'Room unavailable')
-        let query = coll('chat')
-          .where('org', '==', data.org)
+        const ctx = await chatContext(db, a, data.org, data.caseId)
+        const board = await db.get('chatBoards', ctx.key)
+        const revision = board?.revision || ''
+        let query = coll(ctx.type)
+          .where(ctx.app ? 'caseId' : 'org', '==', data.caseId || data.org)
           .orderBy(FieldPath.documentId(), 'desc')
         if (data.before) query = query.startAfter(String(data.before))
-        else if (data.latest && (await query.limit(1).get()).docs[0]?.id === data.latest)
+        else if (
+          revision === (data.revision || '') &&
+          data.latest &&
+          (await query.limit(1).get()).docs[0]?.id === data.latest
+        )
           return { unchanged: true }
         const page = await query.limit(41).get()
-        return { rows: page.docs.slice(0, 40).map((d) => d.data()), more: page.size > 40 }
+        const pinned = await Promise.all((board?.pins || []).map((key) => db.get(ctx.type, key)))
+        return {
+          rows: page.docs.slice(0, 40).map((d) => presentChat(d.data(), ctx)),
+          more: page.size > 40,
+          revision,
+          pins: pinned
+            .filter(Boolean)
+            .map((m) => presentChat(m, ctx))
+            .filter((m) => m.file),
+        }
       }
       if (data.op === 'chatFile') {
-        const message = await db.get('chat', data.id)
-        must(message?.file && chatRoomAccess(a, message.org), 'Attachment unavailable')
-        const [bytes] = await getStorage().bucket().file(message.file.path).download()
+        const message = await db.get(data.caseId ? 'applicationChat' : 'chat', data.id)
+        must(message && (message.caseId || '') === (data.caseId || ''), 'Attachment unavailable')
+        const ctx = await chatContext(db, a, message.org, message.caseId)
+        const file = ctx.app ? ctx.files.get(message.source)?.file : message.file
+        must(file, 'Attachment unavailable')
+        const [bytes] = await getStorage().bucket().file(file.path).download()
         return { base64: bytes.toString('base64') }
       }
       if (data.op === 'report') {

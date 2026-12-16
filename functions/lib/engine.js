@@ -1,3 +1,4 @@
+import { chatContext, checklistSource } from './chat.js'
 import { courseChange, courseIndex, courseKey, importCourseId } from './courseImport.js'
 import { reviewBands } from './admissions.js'
 import { documentFields, visaRequired, casRequired } from './documents.js'
@@ -26,6 +27,8 @@ export const types = [
   ...Object.keys(forms),
   'messages',
   'chat',
+  'applicationChat',
+  'chatBoards',
   'audit',
   'notes',
   'flags',
@@ -79,7 +82,7 @@ export const chatRoomAccess = (a, org) =>
   !org.includes('/') &&
   (a.org === org || chatAdmin(a))
 export function readable(a, t) {
-  if (t === 'chat') return false // Loaded one room at a time through chatPage.
+  if (['chat', 'applicationChat', 'chatBoards'].includes(t)) return false // Loaded one room at a time through chatPage.
   if (t === 'agencies' && a.org !== internal) return true
   if (t === 'offerTemplates') return has(a, 'catalogue') || has(a, 'offer')
   if (t === 'controls')
@@ -94,6 +97,7 @@ export function readable(a, t) {
   return has(a, readRights[t])
 }
 export function visible(a, t, r) {
+  if (t === 'applicationChat' || t === 'chatBoards') return false
   if (t === 'chat') return chatRoomAccess(a, r.org)
   if (t === 'agencies' && a.org !== internal) return r.id === a.org
   if (!scope(a, r) && t !== 'courses') return false
@@ -221,16 +225,107 @@ export async function command(db, a, c, now, id, approved = false) {
   const audit = (event, ref) =>
     make('audit', { name: event, reference: ref, actor, email: a.email })
   const event = (action, data) => ({ action, at: now, actor, actorEmail: a.email, ...data })
+  if (type === 'applicationChat' || type === 'chatBoards') fail('Use the agency chat workflow')
   if (type === 'chat') {
-    must(c.op === 'send' && a.org !== internal && input.org === a.org, 'Select your agency chat')
+    must(org !== internal && input.org === org, 'Select your agency chat')
+    const ctx = await chatContext(db, a, org, input.caseId)
+    if (c.op === 'organize') {
+      const m = await db.get(ctx.type, c.id)
+      must(
+        m &&
+          m.org === org &&
+          (m.caseId || '') === (input.caseId || '') &&
+          (m.file || ctx.files.has(m.source)),
+        'Document unavailable',
+      )
+      const board = (await db.get('chatBoards', ctx.key)) || { id: ctx.key, org, pins: [] }
+      let pins = board.pins
+      if (typeof input.pin === 'boolean') {
+        pins = pins.filter((key) => key !== m.id)
+        if (input.pin) pins.push(m.id)
+        must(pins.length <= 40, 'A conversation can pin up to 40 documents')
+      }
+      if (input.tags !== undefined) {
+        must(
+          Array.isArray(input.tags) &&
+            input.tags.length <= 8 &&
+            input.tags.every((t) => typeof t === 'string' && t.trim() && t.length <= 32),
+          'Use up to eight tags of 32 characters each',
+        )
+        update(ctx.type, m, { tags: [...new Set(input.tags.map((t) => t.trim()))] })
+      }
+      db.put('chatBoards', { ...board, pins, revision: id() })
+      return m.id
+    }
     const text = typeof input.text === 'string' ? input.text.trim() : ''
-    must(text.length <= 4000 && (text || input.file), 'Enter a message or select an attachment')
-    const attachment = validate(
-      [{ key: 'file', type: 'file', label: 'Attachment', required: false }],
-      input,
-    )
-    // The timestamp prefix permits indexed cursor pagination within a room.
-    return make(type, { text, ...attachment, sender: a.name }, now + '_' + id()).id
+    must(text.length <= 4000, 'Use up to 4,000 characters')
+    let payload = { text }
+    if (c.op === 'caseAction') {
+      must(ctx.app && ['upload', 'submit', 'editDraft'].includes(input.action), 'Form unavailable')
+      const result = await command(
+        db,
+        a,
+        {
+          type: 'cases',
+          op: input.action,
+          id: ctx.app.id,
+          version: input.version,
+          data: input.values || {},
+        },
+        now,
+        id,
+      )
+      const description =
+        result !== ctx.app.id
+          ? 'Requested independent approval'
+          : input.action === 'editDraft'
+            ? 'Updated application details'
+            : actions[input.action].label
+      payload = {
+        text: description,
+        ...(input.action === 'upload' && result === ctx.app.id
+          ? {
+              source: checklistSource(
+                input.values.document,
+                ctx.app.docs?.[input.values.document]?.versions?.length || 0,
+                input.values.file.path,
+              ),
+            }
+          : {}),
+      }
+    } else {
+      must(
+        c.op === 'send' && (text || input.file || input.source || input.form),
+        'Enter a message or select a document',
+      )
+      if (ctx.app) {
+        must(
+          !input.file && (!input.source || ctx.files.has(input.source)),
+          'Select a document from this application',
+        )
+        if (input.source) payload.source = input.source
+        if (input.form) {
+          must(
+            ['upload', 'submit', 'editDraft'].includes(input.form) &&
+              has(a, input.form === 'upload' ? 'upload' : 'intake') &&
+              (input.form === 'upload' || ctx.app.stage === 'Draft'),
+            'Form unavailable',
+          )
+          payload.form = input.form
+        }
+      } else {
+        must(!input.source && !input.form)
+        Object.assign(
+          payload,
+          validate([{ key: 'file', type: 'file', label: 'Attachment', required: false }], input),
+        )
+      }
+    }
+    return make(
+      ctx.type,
+      { ...payload, sender: a.name, ...(ctx.app ? { caseId: ctx.app.id } : {}) },
+      now + '_' + id(),
+    ).id
   }
   const read = async (t, key) => {
     must(typeof key === 'string' && key.length <= 320 && !key.includes('/'), 'Invalid reference')
@@ -812,6 +907,11 @@ export async function command(db, a, c, now, id, approved = false) {
         const related = type === 'cases' && r.leadId ? await db.get('leads', r.leadId) : null
         if (type === 'leads' && r.caseId) must(false, 'Review the linked application as one case')
         if (related) must(!related.hold, 'Linked lead is held')
+        if (type === 'cases') {
+          for (const m of await db.find('applicationChat', 'caseId', r.id))
+            db.remove('applicationChat', m.id)
+          db.remove('chatBoards', 'case_' + r.id)
+        }
         const refs = [r.id, ...(related ? [related.id] : [])]
         for (const reference of refs)
           for (const t of ['messages', 'notes', 'tasks', 'flags', 'approvals'])
