@@ -62,6 +62,11 @@ export default function Reports() {
     <>
       <div className="pagehead">
         <div>
+          <img
+            className="printbrand"
+            src="/images/hallbridge-logo.png"
+            alt="Hallbridge Education"
+          />
           <div className="eyebrow">Intelligence</div>
           <h1>
             Reports<span>.</span>

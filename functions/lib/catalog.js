@@ -249,7 +249,7 @@ function emailLayout(subject, title, paragraphs, label, url) {
 <body style="margin:0;background:#f6f2fb;color:#41394d;font:16px/1.6 Arial,sans-serif">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background:#fff;border:1px solid #e4dbee;border-radius:12px">
-<tr><td style="background:#ede4fa;color:#493562;padding:20px 26px;font-weight:bold">Hallbridge Education</td></tr>
+<tr><td style="background:#ede4fa;color:#493562;padding:20px 26px;font-weight:bold"><img src="https://hallbridgecrm.web.app/images/hallbridge-logo.png" alt="Hallbridge Education" width="104" style="display:block;height:auto;border:0"></td></tr>
 <tr><td style="padding:24px 26px"><h1 style="margin:0 0 20px;font-size:25px;line-height:1.25">${esc(subject)}</h1>
 ${paragraphs.map((line) => '<p style="margin:0 0 14px">' + esc(line).replaceAll('\n', '<br>') + '</p>').join('')}
 <table role="presentation" cellspacing="0" cellpadding="0"><tr><td bgcolor="#63419a" style="border-radius:7px;mso-padding-alt:12px 18px"><a href="${esc(url)}" style="display:inline-block;padding:12px 18px;color:#ffffff;font:bold 15px Arial,sans-serif;text-decoration:none">${esc(label)}</a></td></tr></table>

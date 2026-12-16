@@ -12,10 +12,7 @@ import { auth, fn, mode } from './service'
 export function Brand() {
   return (
     <div className="brand">
-      <img src="/mark.svg" alt="" />
-      <div>
-        Hallbridge<small>EDUCATION</small>
-      </div>
+      <img src="/images/hallbridge-logo.png" alt="Hallbridge Education" />
     </div>
   )
 }

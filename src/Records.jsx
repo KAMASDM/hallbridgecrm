@@ -931,6 +931,9 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
       kicker={type === 'cases' ? r.id : titles[type]}
       close={close}
     >
+      {type === 'payroll' && (
+        <img className="printbrand" src="/images/hallbridge-logo.png" alt="Hallbridge Education" />
+      )}
       {applications.length > 1 && (
         <label className="appswitch">
           Application

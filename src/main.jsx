@@ -512,7 +512,7 @@ function App() {
               <Menu size={20} />
             </button>
             <div className="crumb">
-              <LayoutDashboard size={15} />
+              <img src="/icons/favicon.png" alt="Hallbridge Education" width="24" height="24" />
               Workspace
               <ChevronRight size={13} />
               <b>{studentId ? 'Student dashboard' : active[1]}</b>

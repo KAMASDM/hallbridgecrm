@@ -13,7 +13,7 @@ export function saveLetter(template, record, conditions) {
     (_, k) => values[k],
   )
   const html =
-    '<!doctype html><html lang="en"><meta charset="utf-8"><title>Conditional offer draft</title><style>body{max-width:680px;margin:60px auto;padding:20px;color:#44364f;font:16px/1.65 Arial,sans-serif}header{border-bottom:2px solid #cbb9e1}small{font:12px Arial;letter-spacing:1px}p{white-space:pre-wrap}</style><header><small>HALLBRIDGE EDUCATION</small><h1>Conditional offer draft</h1></header><p>' +
+    '<!doctype html><html lang="en"><meta charset="utf-8"><title>Conditional offer draft</title><style>body{max-width:680px;margin:60px auto;padding:20px;color:#44364f;font:16px/1.65 Arial,sans-serif}header{border-bottom:2px solid #cbb9e1}small{font:12px Arial;letter-spacing:1px}p{white-space:pre-wrap}</style><header><img src="https://hallbridgecrm.web.app/images/hallbridge-logo.png" alt="Hallbridge Education" width="104" style="display:block;height:auto;border:0"><h1>Conditional offer draft</h1></header><p>' +
     esc(record.id) +
     ' · ' +
     esc(record.name) +
