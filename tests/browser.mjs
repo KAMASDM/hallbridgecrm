@@ -16,17 +16,13 @@ try {
   await page.getByRole('heading', { name: 'Admissions overview.' }).waitFor()
   await page.getByRole('button', { name: 'New application', exact: true }).click()
   const form = page.locator('dialog').last()
-  for (const [label, value] of [
-    ['Passport name', 'Browser Test'],
-    ['Email address', 'test@example.test'],
-    ['Phone with country code', '+919123456789'],
-    ['State or union territory', 'Gujarat'],
-    ['City', 'Surat'],
-  ])
-    await form.getByLabel(label, { exact: true }).fill(value)
-  await form.getByLabel('Programme and intake').selectOption({ index: 1 })
-  await form.getByRole('button', { name: 'Save application draft' }).click()
-  await page.getByRole('heading', { name: 'Browser Test', exact: true }).waitFor()
+  const options = form.getByLabel('Applied enquiry')
+  assert.equal(await options.getByText('Kavya Bose', { exact: false }).count(), 0)
+  await options.selectOption('applied-sample')
+  await form.getByRole('checkbox').first().check()
+  await form.getByRole('button', { name: 'Continue to documents' }).click()
+  await page.getByText('Specific to this university application.', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Overview', exact: true }).last().click()
   await page.getByRole('button', { name: 'Edit draft', exact: true }).click()
   await page.locator('dialog').last().getByLabel('City', { exact: true }).fill('Ahmedabad')
   await page.locator('dialog').last().getByRole('button', { name: 'Save changes' }).click()
@@ -96,11 +92,15 @@ try {
     await form.getByLabel(label, { exact: true }).fill(value)
   assert.equal(await form.getByLabel('Country of residence').inputValue(), 'India')
   await form.getByRole('button', { name: 'Create enquiry' }).click()
-  await page.getByRole('button', { name: 'Register student', exact: true }).click()
+  await page.getByRole('button', { name: 'Update enquiry', exact: true }).click()
+  await form.getByLabel('Enquiry stage').selectOption('Applied')
+  await form.getByLabel('Notes or closure reason').fill('Registered for university applications')
+  await form.getByRole('button', { name: 'Save changes' }).click()
+  await page.getByRole('button', { name: 'Start application', exact: true }).click()
   const programmes = form.getByRole('checkbox')
   await programmes.nth(0).check()
   await programmes.nth(1).check()
-  await form.getByRole('button', { name: 'Save changes' }).click()
+  await form.getByRole('button', { name: 'Continue to documents' }).click()
   await page.getByRole('heading', { name: 'Mobile Enquiry', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Documents', exact: true }).click()
   await page.getByText('Specific to this university application.', { exact: true }).waitFor()

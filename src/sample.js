@@ -173,5 +173,13 @@ export function sample() {
     status: 'New',
     history: [],
   })
+  add('leads', 'applied-sample', {
+    ...s.leads[0],
+    id: 'applied-sample',
+    name: 'Sameer Shah',
+    email: 'sameer@example.test',
+    status: 'Applied',
+    next: 'Choose university programmes',
+  })
   return s
 }

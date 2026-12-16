@@ -138,7 +138,33 @@ const cmd = {
     courseId: 'course',
   },
 }
-const created = await Promise.all([invoke(north, cmd), invoke(north, cmd)])
+const agencyLead = (
+  await invoke(north, {
+    type: 'leads',
+    op: 'create',
+    requestId: crypto.randomUUID(),
+    data: { ...cmd.data, source: 'Visit', interest: 'Management', next: 'Call', due: '2027-01-04' },
+  })
+).result
+assert.ok(agencyLead)
+const applicationRequest = { ...cmd, data: { leadId: agencyLead, courseIds: ['course'] } }
+assert.ok((await invoke(north, applicationRequest)).error)
+assert.ok(
+  (
+    await invoke(north, {
+      type: 'leads',
+      op: 'status',
+      requestId: crypto.randomUUID(),
+      id: agencyLead,
+      data: { status: 'Applied' },
+    })
+  ).result,
+)
+assert.ok((await invoke(south, applicationRequest)).error)
+const created = await Promise.all([
+  invoke(north, applicationRequest),
+  invoke(north, applicationRequest),
+])
 assert.equal(created[0].result, created[1].result)
 assert.match(created[0].result, /^HB-/)
 const id = created[0].result
@@ -335,6 +361,7 @@ const enquiry = await leadCommand('leads', 'create', {
   due: '2027-01-04',
   next: 'Call',
 })
+await leadCommand('leads', 'status', { status: 'Applied' }, enquiry)
 const registeredCase = await leadCommand(
   'leads',
   'register',

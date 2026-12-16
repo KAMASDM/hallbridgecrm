@@ -1,3 +1,4 @@
+import { appliedEnquiry } from '../functions/lib/enquiries.js'
 import { Room as ApplicationChatRoom } from './AgencyChat'
 import { chatAdmin } from '../functions/lib/engine.js'
 import { nextStep, afterAction } from './nextStep'
@@ -504,9 +505,9 @@ function Values({ r, omit = [] }) {
     </dl>
   )
 }
-export function Record({ type, id, close }) {
-  const { data, actor, allowed, form, command, compose, notify, open, refresh } = useCRM(),
-    [tab, T] = useState('Overview')
+export function Record({ type, id, close, initialTab = 'Overview' }) {
+  const { data, actor, allowed, form, command, compose, notify, open, refresh, create } = useCRM(),
+    [tab, T] = useState(initialTab)
   const r = data[type]?.find((x) => x.id === id)
   if (!r) return null
   const act = (op, fields = [], label = human(op), initial = {}, submit) =>
@@ -630,7 +631,7 @@ export function Record({ type, id, close }) {
         add(label, perform)
       }
     }
-  if (type === 'leads' && !r.caseId && r.status !== 'Closed') {
+  if (type === 'leads' && allowed('leads') && !r.caseId && r.status !== 'Closed') {
     add('Update enquiry', () =>
       act(
         'status',
@@ -639,6 +640,7 @@ export function Record({ type, id, close }) {
             'Contacted',
             'Counselling in progress',
             'Ready to apply',
+            'Applied',
             'Closed',
           ]),
           f('next', 'Next action'),
@@ -646,48 +648,25 @@ export function Record({ type, id, close }) {
           f('reason', 'Notes or closure reason', 'textarea'),
         ],
         'Update enquiry',
-      ),
-    )
-    add('Register student', () =>
-      act(
-        'register',
-        [f('courseIds', 'Select university programmes and intakes', 'courses')],
-        'Register student and create applications',
+        { status: r.status, next: r.next, due: r.due },
       ),
     )
   }
-  if (type === 'cases' && r.leadId && !r.disposed && allowed('leads')) {
-    const enquiry = data.leads.find((lead) => lead.id === r.leadId)
-    if (enquiry)
-      add('Add university application', () =>
-        form({
-          title: 'Add university application',
-          kicker: r.name,
-          submit: 'Create applications',
-          fields: [
-            {
-              ...f('courseIds', 'Select additional programmes', 'courses'),
-              exclude: data.cases
-                .filter((c) => c.leadId === enquiry.id && !c.disposed)
-                .map((c) => c.courseId),
-            },
-          ],
-          save: (values) => command('leads', 'addUniversity', values, enquiry),
-        }),
-      )
-  }
-  if (type === 'leads' && r.caseId && allowed('leads'))
-    add('Add university application', () =>
-      act(
-        'addUniversity',
-        [
-          {
-            ...f('courseIds', 'Select additional programmes', 'courses'),
-            exclude: data.cases.filter((c) => c.leadId === r.id).map((c) => c.courseId),
-          },
-        ],
-        'Add university application',
-      ),
+  if (
+    type === 'leads' &&
+    allowed('leads') &&
+    r.status === 'Application drafted' &&
+    !r.closed &&
+    !r.disposed
+  )
+    add('Mark as Applied', () =>
+      act('status', [], 'Mark enquiry as Applied', { status: 'Applied' }, 'Mark as Applied'),
+    )
+  const applicationLead =
+    type === 'leads' ? r : type === 'cases' ? data.leads.find((l) => l.id === r.leadId) : null
+  if (allowed('intake') && appliedEnquiry(applicationLead) && !r.disposed)
+    add(applicationLead.caseId ? 'Add university application' : 'Start application', () =>
+      create('cases', applicationLead.id),
     )
   if (['cases', 'leads', 'agencies'].includes(type) && allowed('messages'))
     add('Compose message', () => compose(type, r))

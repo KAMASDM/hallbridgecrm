@@ -116,6 +116,7 @@ export function Fields({ fields, values, set }) {
   const change = (k, v) =>
     set((old) => {
       const next = { ...old, [k]: v }
+      if (k === 'leadId' && old.leadId !== v) delete next.courseIds
       if (k === 'org' && v !== old.org) {
         delete next.alsoInternal
         delete next.roleId
@@ -142,6 +143,7 @@ export function Fields({ fields, values, set }) {
   return (
     <div className="fields">
       {fields.map((f) => {
+        if (f.after && !values[f.after]) return null
         if (f.key === 'alsoInternal' && (!values.org || values.org === internal)) return null
         const suggestions =
           fields.some((field) => field.key === 'enquiryNotes') &&
@@ -176,7 +178,17 @@ export function Fields({ fields, values, set }) {
             <fieldset key={f.key} className="checkgrid">
               <legend>{f.label}</legend>
               {opts
-                .filter(([id]) => !f.exclude?.includes(id))
+                .filter(
+                  ([id]) =>
+                    !f.exclude?.includes(id) &&
+                    !(
+                      values.leadId &&
+                      data.cases.some(
+                        (app) =>
+                          app.leadId === values.leadId && !app.disposed && app.courseId === id,
+                      )
+                    ),
+                )
                 .map(([id, label]) => (
                   <label key={id}>
                     <input
@@ -383,7 +395,7 @@ export function FormDialog({ spec, close }) {
           <button type="button" className="secondary" onClick={close} disabled={busy}>
             Cancel
           </button>
-          <button className="primary" disabled={busy}>
+          <button className="primary" disabled={busy || (spec.canSubmit && !spec.canSubmit(v))}>
             {busy ? 'Saving…' : spec.submit || 'Save changes'}
             <ChevronRight size={16} />
           </button>

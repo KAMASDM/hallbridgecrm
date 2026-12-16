@@ -34,6 +34,7 @@ export const rights = {
   retention: 'Manage retention',
 }
 export const agencyRights = [
+  'leads',
   'admissions',
   'intake',
   'upload',
@@ -116,7 +117,7 @@ export const baseRoles = [
   [
     'agent',
     'Agency adviser',
-    ['admissions', 'intake', 'upload', 'evidence', 'offerLetters', 'tasks', 'messages'],
+    ['leads', 'admissions', 'intake', 'upload', 'evidence', 'offerLetters', 'tasks', 'messages'],
   ],
   ['people', 'HR manager', ['hr', 'self']],
 ]

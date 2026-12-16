@@ -61,6 +61,11 @@ export function effectivePay(emp, month) {
 }
 export const planned = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10)
 export function projectRow(a, t, row) {
+  if (t === 'leads' && row.status === 'Converted') row = { ...row, status: 'Applied' }
+  if (t === 'leads' && !a.grants.includes('leads')) {
+    const { id, name, org, status, updated, caseId } = row
+    return { id, name, org, status, updated, ...(caseId ? { caseId } : {}) }
+  }
   if (t === 'members' && !a.grants.includes('access'))
     return { id: row.id, email: row.email, name: row.name, org: row.org, status: row.status }
   if (

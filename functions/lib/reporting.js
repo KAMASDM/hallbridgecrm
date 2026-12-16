@@ -42,7 +42,10 @@ export function reporting(
   const apps = data.cases.filter((a) => within(a.submitted) && fits(a)),
     appById = new Map(data.cases.map((a) => [a.id, a]))
   const leads = data.leads.filter(
-    (l) => within(l.created) && fits({ ...appById.get(l.caseId), ...l, route: 'Direct' }),
+    (l) =>
+      (!l.org || l.org === 'hallbridge') &&
+      within(l.created) &&
+      fits({ ...appById.get(l.caseId), ...l, route: 'Direct' }),
   )
   const groups = new Map()
   for (const a of apps) {
@@ -62,7 +65,7 @@ export function reporting(
       ? 'Agency creation dates and message timestamps'
       : 'Application submission dates and direct enquiry capture dates'
   if (tab === reportNames[0]) {
-    const converted = leads.filter((l) => l.status === 'Converted').length
+    const converted = leads.filter((l) => ['Applied', 'Converted'].includes(l.status)).length
     summary(
       tab,
       ['Milestone', 'Count', 'Denominator', 'Rate'],
@@ -217,7 +220,8 @@ export function reporting(
             apps.filter((a) => !a.owner && !a.closed).length,
             intakeTasks.filter((t) => t.due && t.due < now.slice(0, 10)).length,
             leads.filter(
-              (l) => !['Closed', 'Converted'].includes(l.status) && l.due < now.slice(0, 10),
+              (l) =>
+                !['Applied', 'Closed', 'Converted'].includes(l.status) && l.due < now.slice(0, 10),
             ).length,
           ],
         ],

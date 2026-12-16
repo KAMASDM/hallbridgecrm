@@ -44,11 +44,26 @@ function fixture() {
   const time = '2026-12-15T12:00:00Z'
   const act = (type, op, d, id, actor = admin) =>
     command(db, actor, { type, op, data: d, id }, time, () => crypto.randomUUID())
-  return { data, db, admin, student, act }
+  const createApplication = async (profile, actor = admin) => {
+    const leadId = crypto.randomUUID()
+    db.put('leads', { ...profile, id: leadId, org: actor.org, status: 'Applied', history: [] })
+    return act(
+      'cases',
+      'create',
+      {
+        leadId,
+        courseIds: [profile.courseId],
+        admissionsCircumstances: profile.admissionsCircumstances,
+      },
+      null,
+      actor,
+    )
+  }
+  return { data, db, admin, student, act, createApplication }
 }
 const file = { path: 'evidence/test/upload', name: 'evidence.pdf' }
 test('direct enquiry converts, documents are versioned, retest and visa evidence persist', async () => {
-  const { act, admin, db, student } = fixture()
+  const { createApplication, act, admin, db, student } = fixture()
   const lead = await act('leads', 'create', {
     ...student,
     source: 'Fair',
@@ -63,14 +78,15 @@ test('direct enquiry converts, documents are versioned, retest and visa evidence
     channels: ['Email'],
     detail: 'Confirm course',
   })
+  await act('leads', 'status', { status: 'Applied' }, lead)
   const id = await act('leads', 'convert', { courseId: 'programme' }, lead)
   const step = (op, d = {}) => act('cases', op, d, id)
   await assert.rejects(step('submit'), /checklist/)
   for (const document of (await db.get('cases', id)).required)
     await step('upload', { document, file })
   await step('submit')
-  assert.equal((await db.get('leads', lead)).status, 'Converted')
-  assert.equal((await db.find('messages', 'reference', id)).length, 2)
+  assert.equal((await db.get('leads', lead)).status, 'Applied')
+  assert.equal((await db.find('messages', 'reference', lead)).length, 1)
   await step('assign', { owner: admin.email, next: 'Assess file', due: '2026-12-23' })
   await step('assess', { notes: 'Reviewing' })
   await step('query', { document: 'Passport', reason: 'Clearer copy' })
@@ -126,12 +142,12 @@ test('direct enquiry converts, documents are versioned, retest and visa evidence
   assert.equal(r.stage, 'Enrolled')
   assert.equal(r.docs.Passport.versions.length, 2)
   assert.equal(r.history.filter((e) => e.action === 'Record formal PCI').length, 2)
-  const repeat = await act('cases', 'create', { ...student, studentId: r.studentId })
+  const repeat = await createApplication({ ...student, studentId: r.studentId })
   assert.notEqual(repeat, id)
   assert.equal((await db.get('cases', repeat)).studentId, r.studentId)
 })
 test('agency role delegation, suspension, scope and internal note isolation', async () => {
-  const { act, db, student } = fixture()
+  const { createApplication, act, db, student } = fixture()
   db.put('agencies', { id: 'north', org: 'hallbridge', status: 'Active' })
   db.put('members', {
     id: 'agent@example.test',
@@ -142,8 +158,8 @@ test('agency role delegation, suspension, scope and internal note isolation', as
     status: 'Active',
   })
   const a = await identity(db, 'agent@example.test')
-  const id = await act('cases', 'create', student, null, a)
-  const other = await act('cases', 'create', student)
+  const id = await createApplication(student, a)
+  const other = await createApplication(student)
   assert.equal(visible(a, 'cases', await db.get('cases', other)), false)
   await assert.rejects(act('cases', 'upload', { document: 'Passport', file }, other, a))
   await assert.rejects(act('roles', 'create', { name: 'Too broad', grants: ['hr'] }, null, a))
@@ -243,8 +259,8 @@ test('every category renders HTML and text, escaping recipient content', () => {
   }
 })
 test('independent approval binds the requested action to the case revision', async () => {
-  const { act, db, admin, student } = fixture()
-  const id = await act('cases', 'create', student)
+  const { createApplication, act, db, admin, student } = fixture()
+  const id = await createApplication(student)
   const row = await db.get('cases', id)
   db.put('cases', { ...row, stage: 'Assessment' })
   await act('controls', 'create', {
@@ -272,7 +288,7 @@ test('independent approval binds the requested action to the case revision', asy
 })
 
 test('communications preserve recipient isolation and route ambiguous replies to matching', async () => {
-  const { act, db, student } = fixture()
+  const { createApplication, act, db, student } = fixture()
   for (const id of ['north', 'south'])
     db.put('agencies', {
       id,
@@ -302,8 +318,8 @@ test('communications preserve recipient isolation and route ambiguous replies to
   assert.ok(m.every((r) => !r.text.includes('@example.test')))
   const shared = m.find((r) => r.org === 'north')
   await act('messages', 'reply', { text: 'Acknowledged' }, shared.id, north)
-  const ref = await act('cases', 'create', student, null, north)
-  await act('cases', 'create', student)
+  const ref = await createApplication(student, north)
+  await createApplication(student)
   await act('messages', 'compose', {
     caseId: ref,
     student: true,
@@ -323,8 +339,8 @@ test('communications preserve recipient isolation and route ambiguous replies to
   assert.equal((await db.get('messages', incoming)).reference, ref)
 })
 test('programme availability is checked again when submitting a saved draft', async () => {
-  const { act, db, student } = fixture()
-  const draft = await act('cases', 'create', student)
+  const { createApplication, act, db, student } = fixture()
+  const draft = await createApplication(student)
   await act('cases', 'upload', { document: 'Passport', file }, draft)
   await act('courses', 'status', { status: 'Archived' }, 'programme')
   await assert.rejects(act('cases', 'submit', {}, draft), /no longer available/)
@@ -355,7 +371,7 @@ test('role preset changes and agency-wide permission caps take effect on the nex
 })
 
 test('PG and individual requirements use only the approved catalogue', async () => {
-  const { act, db, student } = fixture()
+  const { createApplication, act, db, student } = fixture()
   const programme = await act('courses', 'create', {
     name: 'Design',
     level: 'PG',
@@ -363,7 +379,7 @@ test('PG and individual requirements use only the approved catalogue', async () 
     intake: 'September',
     required: ['Portfolio'],
   })
-  const id = await act('cases', 'create', {
+  const id = await createApplication({
     ...student,
     courseId: programme,
     admissionsCircumstances: ['Previously held a UK visa'],
@@ -395,14 +411,14 @@ test('PG and individual requirements use only the approved catalogue', async () 
 })
 
 test('a final-year master’s applicant supplies interim evidence at admission and final qualifications before CAS', async () => {
-  const { act, db, student } = fixture()
+  const { createApplication, act, db, student } = fixture()
   const courseId = await act('courses', 'create', {
     name: 'Data Science',
     level: 'PG',
     campus: 'London',
     intake: 'Spring',
   })
-  const id = await act('cases', 'create', {
+  const id = await createApplication({
     ...student,
     courseId,
     admissionsCircumstances: ['Applying for a master’s while completing a bachelor’s degree'],
@@ -423,8 +439,8 @@ test('a final-year master’s applicant supplies interim evidence at admission a
 })
 
 test('stage handovers and replies stay on their application and remain visible to the next employee', async () => {
-  const { act, db, student, admin, data } = fixture()
-  const id = await act('cases', 'create', student)
+  const { createApplication, act, db, student, admin, data } = fixture()
+  const id = await createApplication(student)
   const r = await db.get('cases', id)
   db.put('cases', { ...r, stage: 'Submitted' })
   await act(
@@ -446,7 +462,7 @@ test('stage handovers and replies stay on their application and remain visible t
     officer,
   )
   assert.equal((await db.get('notes', reply)).threadId, root.id)
-  const second = await act('cases', 'create', { ...student, email: 's2@example.test' })
+  const second = await createApplication({ ...student, email: 's2@example.test' })
   await assert.rejects(
     act('cases', 'note', { notes: 'wrong application', parentId: root.id }, second, officer),
   )
@@ -557,10 +573,16 @@ test('registration shares student evidence and retains independent university ou
     lead,
     await identity(db, adviser.email),
   )
-  const first = await act('leads', 'register', { courseIds: ['programme', 'second'] }, lead)
+  await assert.rejects(
+    act('cases', 'create', { leadId: lead, courseIds: ['programme'] }),
+    /Applied/,
+  )
+  await assert.rejects(act('cases', 'create', student), /Applied/)
+  await act('leads', 'status', { status: 'Applied' }, lead)
+  const first = await act('cases', 'create', { leadId: lead, courseIds: ['programme', 'second'] })
   const registered = await db.get('leads', lead)
   const second = registered.caseIds[1]
-  assert.equal(registered.status, 'Converted')
+  assert.equal(registered.status, 'Applied')
   assert.equal((await db.get('cases', second)).studentId, registered.studentId)
   assert.equal((await db.get('cases', first)).zipCode, '00112')
   await assert.rejects(act('leads', 'addUniversity', { courseIds: ['second'] }, lead), /already/)
@@ -592,4 +614,34 @@ test('registration shares student evidence and retains independent university ou
     undefined,
   )
   assert.deepEqual(offered.history.at(-1).file, file)
+})
+
+test('application picker permissions and eligibility are enforced when saving', async () => {
+  const { db, act, student, admin } = fixture()
+  const intake = { ...admin, grants: ['intake', 'admissions'] }
+  const lead = { ...student, id: 'eligible', org: admin.org, history: [], status: 'Applied' }
+  for (const status of ['New', 'Ready to apply', 'Application drafted', 'Closed']) {
+    const row = { ...lead, status }
+    db.put('leads', row)
+    assert.equal(visible(intake, 'leads', row), false)
+    await assert.rejects(
+      act('cases', 'create', { leadId: lead.id, courseId: 'programme' }, null, intake),
+    )
+  }
+  db.put('leads', { ...lead, status: 'Converted' })
+  assert.equal(projectRow(intake, 'leads', lead).phone, undefined)
+  await assert.rejects(
+    act('cases', 'create', { leadId: lead.id, courseId: 'programme' }, null, {
+      ...admin,
+      grants: ['leads'],
+    }),
+  )
+  const id = await act(
+    'cases',
+    'create',
+    { leadId: lead.id, courseId: 'programme', email: 'ignored@example.test' },
+    null,
+    intake,
+  )
+  assert.equal((await db.get('cases', id)).email, student.email)
 })

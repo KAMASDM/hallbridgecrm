@@ -33,6 +33,7 @@ import '@fontsource-variable/dm-sans'
 import './style.css'
 import { auth, load, run, demoMode, demoUser, mode } from './service'
 import { baseRoles, internal, field } from '../functions/lib/catalog'
+import { appliedEnquiry } from '../functions/lib/enquiries.js'
 import { forms, hrTypes, titles } from '../functions/lib/forms'
 import { C, Avatar, Empty, Modal, FormDialog } from './ui'
 import Auth, { Brand } from './Auth'
@@ -209,7 +210,7 @@ function App() {
       ),
     ])
     .filter((g) => g[1].length)
-  const studentId = page.startsWith('student/') ? page.slice(8) : ''
+  const [, studentId, studentTab] = page.startsWith('student/') ? page.split('/') : []
   const active =
       activeGroups.flatMap((x) => x[1]).find((x) => x[0] === (studentId ? 'cases' : page)) ||
       groups[0][1][0],
@@ -261,10 +262,74 @@ function App() {
           ? 'Submitted for independent approval'
           : 'Changes saved',
     )
-    if (['convert', 'register', 'addUniversity'].includes(op)) open('cases', id)
     return id
   }
-  const create = (type) => {
+  const create = (type, leadId = '') => {
+    if (type === 'cases') {
+      const enquiries = data.leads
+        .filter(appliedEnquiry)
+        .sort((a, b) => a.name.localeCompare(b.name))
+      V({
+        title: 'New application',
+        kicker: 'University admissions',
+        initial: { leadId },
+        fields: [
+          field(
+            'leadId',
+            'Applied enquiry',
+            'select',
+            enquiries.map((r) => [r.id, r.name + ' · ' + (r.email || r.id)]),
+          ),
+          {
+            ...field('courseIds', 'University programmes and intakes', 'courses'),
+            after: 'leadId',
+          },
+          { ...forms.cases.find((f) => f.key === 'admissionsCircumstances'), after: 'leadId' },
+        ],
+        nextHint: enquiries.length
+          ? 'Your selection uses the existing student record. Continue to upload the documents required for each programme.'
+          : 'No Applied enquiries are available. An adviser can mark an enquiry as Applied in the enquiries workspace.',
+        submit: 'Continue to documents',
+        canSubmit: (v) => !!v.leadId && !!v.courseIds?.length,
+        preview: (v) => {
+          const lead = enquiries.find((row) => row.id === v.leadId)
+          if (!lead)
+            return !enquiries.length && allowed('leads') ? (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  V(null)
+                  O(null)
+                  nav('leads')
+                }}
+              >
+                Open enquiries
+              </button>
+            ) : null
+          const available = data.courses.some(
+            (c) =>
+              c.status === 'Active' &&
+              !data.cases.some(
+                (app) => !app.disposed && app.leadId === lead.id && app.courseId === c.id,
+              ),
+          )
+          return (
+            <p className="notice">
+              {available
+                ? [lead.name, lead.phone, lead.destination].filter(Boolean).join(' · ')
+                : 'No additional active programmes are available for this enquiry.'}
+            </p>
+          )
+        },
+        save: async (d) => {
+          const id = await command('cases', 'create', d)
+          O(null)
+          nav('student/' + id + '/documents')
+        },
+      })
+      return
+    }
     const fields =
       ['members', 'roles'].includes(type) && actor.org === internal
         ? [
@@ -291,15 +356,13 @@ function App() {
       kicker: titles[type],
       fields,
       nextHint:
-        type === 'cases'
-          ? 'After saving, open Documents on the student dashboard and complete the admission checklist.'
-          : type === 'leads'
-            ? 'Your assigned adviser follows up here. Once the student registers, select Register student to choose their university programmes.'
-            : type === 'roles'
-              ? 'After saving, assign this role in Team members.'
-              : type === 'members'
-                ? 'The invitee will receive an activation email and then verify their address.'
-                : undefined,
+        type === 'leads'
+          ? 'Your assigned adviser follows up here. Once the student registers, update the enquiry to Applied. Then open Applications and select New application.'
+          : type === 'roles'
+            ? 'After saving, assign this role in Team members.'
+            : type === 'members'
+              ? 'The invitee will receive an activation email and then verify their address.'
+              : undefined,
       initial: {
         org: actor.org,
         ...(type === 'courses' ? { university: 'York St John University' } : {}),
@@ -318,12 +381,7 @@ function App() {
         preference: 'Email and WhatsApp',
         date: new Date().toISOString().slice(0, 10),
       },
-      submit:
-        type === 'cases'
-          ? 'Save application draft'
-          : type === 'members'
-            ? 'Create invitation'
-            : 'Create ' + singular[type],
+      submit: type === 'members' ? 'Create invitation' : 'Create ' + singular[type],
       save: async (d) => {
         const id = await command(type, 'create', d)
         open(type, id)
@@ -464,7 +522,13 @@ function App() {
             )}
             {studentId ? (
               current === 'cases' && data.cases.some((r) => r.id === studentId) ? (
-                <Record key={studentId} type="cases" id={studentId} close={() => nav('cases')} />
+                <Record
+                  key={studentId + (studentTab || '')}
+                  initialTab={studentTab === 'documents' ? 'Documents' : 'Overview'}
+                  type="cases"
+                  id={studentId}
+                  close={() => nav('cases')}
+                />
               ) : (
                 <Empty text="This application is unavailable in your workspace." />
               )
