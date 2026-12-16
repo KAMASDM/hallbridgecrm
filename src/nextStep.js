@@ -6,7 +6,7 @@ const milestones = [
   [
     ['Submitted'],
     'assess',
-    'The assessment team opens the submitted file and reviews the evidence.',
+    'Review the submitted file and record the university’s acceptance or rejection when received.',
   ],
   [
     ['Assessment', 'Awaiting documents'],
@@ -19,7 +19,12 @@ const milestones = [
     'The offer officer records the conditions and attaches the signed letter.',
   ],
   [
-    ['Conditional offer', 'Retest approved'],
+    ['Accepted'],
+    'universityOffer',
+    'Upload the offer letter received for this university application.',
+  ],
+  [
+    ['Conditional offer', 'Offer received', 'Retest approved'],
     'mock',
     'Arrange a mock interview and confirm the appointment with the student.',
   ],

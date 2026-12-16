@@ -1,3 +1,4 @@
+import { indiaCities } from './enquiryLocations.js'
 import { requiredDocs } from '../functions/lib/documents'
 import { attendanceDays } from '../functions/lib/people.js'
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
@@ -111,6 +112,7 @@ export function Modal({ title, kicker, children, close, wide = false }) {
 }
 export function Fields({ fields, values, set }) {
   const { data, actor } = useCRM()
+  const locationId = useId()
   const change = (k, v) =>
     set((old) => {
       const next = { ...old, [k]: v }
@@ -141,8 +143,22 @@ export function Fields({ fields, values, set }) {
     <div className="fields">
       {fields.map((f) => {
         if (f.key === 'alsoInternal' && (!values.org || values.org === internal)) return null
+        const suggestions =
+          fields.some((field) => field.key === 'enquiryNotes') &&
+          ((f.key === 'currentEducation' && [
+            'Secondary school',
+            'Higher secondary',
+            'Diploma',
+            'Bachelor’s degree',
+            'Master’s degree',
+            'Doctorate',
+          ]) ||
+            (values.country?.trim().toLowerCase() === 'india' &&
+              (f.key === 'state'
+                ? Object.keys(indiaCities)
+                : f.key === 'city' && indiaCities[values.state])))
         let opts = f.options
-        if (f.type === 'course')
+        if (['course', 'courses'].includes(f.type))
           opts = data.courses
             .filter((x) => x.status === 'Active')
             .map((x) => [
@@ -155,7 +171,32 @@ export function Fields({ fields, values, set }) {
             .filter((r) => r.org === org && r.grants.every((p) => actor.grants.includes(p)))
             .map((r) => [r.preset || r.id, r.name])
         }
-        if (f.type === 'staff')
+        if (f.type === 'courses')
+          return (
+            <fieldset key={f.key} className="checkgrid">
+              <legend>{f.label}</legend>
+              {opts
+                .filter(([id]) => !f.exclude?.includes(id))
+                .map(([id, label]) => (
+                  <label key={id}>
+                    <input
+                      type="checkbox"
+                      checked={(values[f.key] || []).includes(id)}
+                      onChange={(e) =>
+                        change(
+                          f.key,
+                          e.target.checked
+                            ? [...(values[f.key] || []), id]
+                            : values[f.key].filter((x) => x !== id),
+                        )
+                      }
+                    />
+                    {label}
+                  </label>
+                ))}
+            </fieldset>
+          )
+        if (f.type === 'staff' || f.type === 'adviser')
           opts = data.members
             .filter((r) => r.status === 'Active' && r.org === actor.org)
             .map((r) => [r.id, r.name])
@@ -203,60 +244,80 @@ export function Fields({ fields, values, set }) {
             </fieldset>
           )
         }
+        const section =
+          fields.some((field) => field.key === 'enquiryNotes') &&
+          {
+            name: 'Student information',
+            whatsapp: 'Contact preferences',
+            source: 'Adviser and follow-up',
+          }[f.key]
         return (
-          <label
-            key={f.key}
-            className={['textarea', 'course', 'file'].includes(f.type) ? 'span2' : ''}
-          >
-            {f.label}
-            {!f.required && <em>Optional</em>}
-            {opts ? (
-              <select
-                aria-label={f.label}
-                required={f.required}
-                value={values[f.key] || ''}
-                onChange={(e) => change(f.key, e.target.value)}
-              >
-                <option value="">Select…</option>
-                {opts.map((o) => {
-                  const [k, n] = Array.isArray(o) ? o : [o, o]
-                  return (
-                    <option key={k} value={k}>
-                      {n}
-                    </option>
-                  )
-                })}
-              </select>
-            ) : f.type === 'textarea' ? (
-              <textarea
-                aria-label={f.label}
-                required={f.required}
-                value={values[f.key] || ''}
-                onChange={(e) => change(f.key, e.target.value)}
-              />
-            ) : f.type === 'file' ? (
-              <>
+          <React.Fragment key={f.key}>
+            {section && <h3 className="span2">{section}</h3>}
+            <label
+              key={f.key}
+              className={['textarea', 'course', 'file'].includes(f.type) ? 'span2' : ''}
+            >
+              {f.label}
+              {!f.required && <em>Optional</em>}
+              {opts ? (
+                <select
+                  aria-label={f.label}
+                  required={f.required}
+                  value={values[f.key] || ''}
+                  onChange={(e) => change(f.key, e.target.value)}
+                >
+                  <option value="">
+                    {f.type === 'adviser' ? 'Assign automatically' : 'Select…'}
+                  </option>
+                  {opts.map((o) => {
+                    const [k, n] = Array.isArray(o) ? o : [o, o]
+                    return (
+                      <option key={k} value={k}>
+                        {n}
+                      </option>
+                    )
+                  })}
+                </select>
+              ) : f.type === 'textarea' ? (
+                <textarea
+                  aria-label={f.label}
+                  required={f.required}
+                  value={values[f.key] || ''}
+                  onChange={(e) => change(f.key, e.target.value)}
+                />
+              ) : f.type === 'file' ? (
+                <>
+                  <input
+                    aria-label={f.label}
+                    type="file"
+                    aria-description="Maximum file size is 8 MB."
+                    required={f.required && !values[f.key]}
+                    onChange={(e) => change(f.key, e.target.files[0])}
+                  />
+                  <small>Maximum file size 8 MB</small>
+                </>
+              ) : (
                 <input
                   aria-label={f.label}
-                  type="file"
-                  aria-description="Maximum file size is 8 MB."
-                  required={f.required && !values[f.key]}
-                  onChange={(e) => change(f.key, e.target.files[0])}
+                  list={suggestions ? locationId + f.key : undefined}
+                  type={f.type || 'text'}
+                  required={f.required}
+                  min={f.type === 'number' ? 0 : undefined}
+                  step={f.type === 'number' ? 'any' : undefined}
+                  value={values[f.key] ?? ''}
+                  onChange={(e) => change(f.key, e.target.value)}
                 />
-                <small>Maximum file size 8 MB</small>
-              </>
-            ) : (
-              <input
-                aria-label={f.label}
-                type={f.type || 'text'}
-                required={f.required}
-                min={f.type === 'number' ? 0 : undefined}
-                step={f.type === 'number' ? 'any' : undefined}
-                value={values[f.key] ?? ''}
-                onChange={(e) => change(f.key, e.target.value)}
-              />
-            )}
-          </label>
+              )}
+              {suggestions && (
+                <datalist id={locationId + f.key}>
+                  {suggestions.map((value) => (
+                    <option value={value} key={value} />
+                  ))}
+                </datalist>
+              )}
+            </label>
+          </React.Fragment>
         )
       })}
     </div>

@@ -33,7 +33,11 @@ export function offerEstimate(application, cases, courses, band) {
     const history = row.history || []
     const offered =
       row.stage === 'Conditional offer' ||
-      history.some((e) => e.action === 'Issue conditional offer' || e.stage === 'Conditional offer')
+      history.some(
+        (e) =>
+          e.action === 'Issue conditional offer' ||
+          ['Conditional offer', 'Offer received'].includes(e.stage),
+      )
     if (offered || row.stage === 'Rejected') {
       decisions++
       if (offered) offers++

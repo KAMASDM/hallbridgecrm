@@ -648,10 +648,47 @@ export function Record({ type, id, close }) {
         'Update enquiry',
       ),
     )
-    add('Convert to application', () =>
-      act('convert', [f('courseId', 'Programme', 'course')], 'Convert enquiry'),
+    add('Register student', () =>
+      act(
+        'register',
+        [f('courseIds', 'Select university programmes and intakes', 'courses')],
+        'Register student and create applications',
+      ),
     )
   }
+  if (type === 'cases' && r.leadId && !r.disposed && allowed('leads')) {
+    const enquiry = data.leads.find((lead) => lead.id === r.leadId)
+    if (enquiry)
+      add('Add university application', () =>
+        form({
+          title: 'Add university application',
+          kicker: r.name,
+          submit: 'Create applications',
+          fields: [
+            {
+              ...f('courseIds', 'Select additional programmes', 'courses'),
+              exclude: data.cases
+                .filter((c) => c.leadId === enquiry.id && !c.disposed)
+                .map((c) => c.courseId),
+            },
+          ],
+          save: (values) => command('leads', 'addUniversity', values, enquiry),
+        }),
+      )
+  }
+  if (type === 'leads' && r.caseId && allowed('leads'))
+    add('Add university application', () =>
+      act(
+        'addUniversity',
+        [
+          {
+            ...f('courseIds', 'Select additional programmes', 'courses'),
+            exclude: data.cases.filter((c) => c.leadId === r.id).map((c) => c.courseId),
+          },
+        ],
+        'Add university application',
+      ),
+    )
   if (['cases', 'leads', 'agencies'].includes(type) && allowed('messages'))
     add('Compose message', () => compose(type, r))
   if (type === 'agencies' && allowed('agencies'))
@@ -862,7 +899,10 @@ export function Record({ type, id, close }) {
       )
   }
   const linked = data.messages.filter(
-    (m) => m.reference === id || (type === 'agencies' && m.org === id),
+    (m) =>
+      m.reference === id ||
+      (type === 'cases' && r.leadId && m.reference === r.leadId) ||
+      (type === 'agencies' && m.org === id),
   )
   const notes = data.notes.filter((n) => n.reference === id)
   const tabs =
@@ -891,7 +931,9 @@ export function Record({ type, id, close }) {
   const suggested = isStudent ? nextStep(r) : null
   const Frame = isStudent ? StudentFrame : Modal
   const applications = isStudent
-    ? data.cases.filter((c) => c.id === id || (r.studentId && c.studentId === r.studentId))
+    ? data.cases.filter(
+        (c) => c.id === id || (r.studentId && c.org === r.org && c.studentId === r.studentId),
+      )
     : []
   const tasks = isStudent
     ? data.tasks.filter((t) => t.caseId === id || (r.leadId && t.leadId === r.leadId))
@@ -909,6 +951,7 @@ export function Record({ type, id, close }) {
           <select value={id} onChange={(e) => open('cases', e.target.value)}>
             {applications.map((c) => (
               <option key={c.id} value={c.id}>
+                {c.university && c.university + ' · '}
                 {c.course} · {c.intake} · {c.id}
               </option>
             ))}
@@ -963,6 +1006,7 @@ export function Record({ type, id, close }) {
                   <div>
                     <b>{r.course}</b>
                     <small>
+                      {r.university && r.university + ' · '}
                       {r.campus} · {r.level} · {r.intake}
                     </small>
                   </div>
@@ -986,9 +1030,26 @@ export function Record({ type, id, close }) {
                 <h3>Student details</h3>
                 <Values
                   r={Object.fromEntries(
-                    ['studentId', 'email', 'phone', 'whatsapp', 'state', 'city', 'preference'].map(
-                      (k) => [k, r[k] || '—'],
-                    ),
+                    [
+                      'studentId',
+                      'email',
+                      'phone',
+                      'whatsapp',
+                      'address',
+                      'country',
+                      'state',
+                      'city',
+                      'zipCode',
+                      'passportNumber',
+                      'married',
+                      'nationality',
+                      'birthDate',
+                      'currentEducation',
+                      'destination',
+                      'visaRefusal',
+                      'enquiryNotes',
+                      'preference',
+                    ].map((k) => [k, r[k] || '—']),
                   )}
                 />
                 <h3>Application details</h3>
@@ -1029,7 +1090,16 @@ export function Record({ type, id, close }) {
                 ))}
               </div>
             )}
-            {r.caseId &&
+            {type === 'leads' &&
+              data.cases
+                .filter((c) => c.leadId === r.id && !c.disposed)
+                .map((c) => (
+                  <button key={c.id} onClick={() => open('cases', c.id)}>
+                    {[c.university, c.course, c.intake, c.stage].filter(Boolean).join(' · ')}
+                  </button>
+                ))}
+            {type !== 'leads' &&
+              r.caseId &&
               data.cases.some((a) => a.id === r.caseId) &&
               btn('Open linked application', () => open('cases', r.caseId))}
             {r.file && btn('Download ' + r.file.name, () => dl(r.file))}
@@ -1128,6 +1198,11 @@ export function Record({ type, id, close }) {
                       <FileText size={19} />
                       <div>
                         <b>{k}</b>
+                        <small>
+                          {k === 'Statement of purpose'
+                            ? 'Specific to this university application.'
+                            : 'Shared across this student’s applications in this workspace.'}
+                        </small>
                         {guidance[k] && <small>{guidance[k]}</small>}
                         <small>
                           {r.required.includes(k)
@@ -1181,6 +1256,7 @@ export function Record({ type, id, close }) {
             {r.history
               .filter((e) =>
                 [
+                  'Upload university offer letter',
                   'Issue conditional offer',
                   'Issue revised offer',
                   'Record payment',

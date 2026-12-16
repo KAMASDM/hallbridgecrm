@@ -17,6 +17,19 @@ export const contact = [
     'No messages',
   ]),
 ]
+export const enquiryProfile = [
+  opt('address', 'Student address', 'textarea'),
+  opt('country', 'Country of residence'),
+  opt('zipCode', 'Postal or ZIP code'),
+  opt('passportNumber', 'Passport number'),
+  f('married', 'Married', 'select', ['Yes', 'No'], false),
+  opt('nationality', 'Nationality'),
+  opt('birthDate', 'Date of birth', 'date'),
+  opt('currentEducation', 'Current education'),
+  opt('destination', 'Country interested in'),
+  f('visaRefusal', 'Previous visa refusal', 'select', ['Yes', 'No'], false),
+  opt('enquiryNotes', 'Enquiry notes', 'textarea'),
+]
 export const forms = {
   schedules: [
     f('name', 'Schedule name'),
@@ -40,10 +53,18 @@ export const forms = {
     ),
   ],
   leads: [
-    ...contact,
+    { ...contact[0], label: 'Student name' },
+    contact[2],
+    contact[1],
+    ...enquiryProfile.slice(0, 2),
+    contact[4],
+    contact[5],
+    ...enquiryProfile.slice(2),
+    contact[3],
+    contact[6],
     f('source', 'Enquiry source'),
     f('interest', 'Course interest'),
-    f('owner', 'Counsellor', 'staff'),
+    opt('owner', 'Assigned adviser', 'adviser'),
     f('next', 'Next action'),
     f('due', 'Follow-up date', 'date'),
   ],

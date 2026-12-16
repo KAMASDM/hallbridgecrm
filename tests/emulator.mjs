@@ -309,3 +309,53 @@ assert.equal(reminders.docs[0].data().destination, 'staff@example.test')
 console.log(
   'Passed Firebase integration: authentication, password-only administrator access, rules, tenant isolation, retry safety, evidence upload, submission, outbox, blocked session.',
 )
+
+const leadCommand = async (type, op, data, id) => {
+  const response = await invoke(staff, {
+    type,
+    op,
+    data,
+    ...(id ? { id } : {}),
+    requestId: crypto.randomUUID(),
+  })
+  assert.ok(response.result, response.error?.message)
+  return response.result
+}
+const secondCourse = {
+  ...(await fs.doc('hb_courses/course').get()).data(),
+  id: 'other-university',
+  university: 'Other University',
+}
+await fs.doc('hb_courses/' + secondCourse.id).set(secondCourse)
+const enquiry = await leadCommand('leads', 'create', {
+  ...cmd.data,
+  email: 'registration@example.test',
+  source: 'Walk in',
+  interest: 'Management',
+  due: '2027-01-04',
+  next: 'Call',
+})
+const registeredCase = await leadCommand(
+  'leads',
+  'register',
+  { courseIds: ['course', secondCourse.id] },
+  enquiry,
+)
+const registration = (await fs.doc('hb_leads/' + enquiry).get()).data()
+assert.equal(registration.caseIds.length, 2)
+const sharedFile = (
+  await invoke(staff, {
+    op: 'uploadFile',
+    name: 'passport.txt',
+    base64: Buffer.from('synthetic passport').toString('base64'),
+  })
+).result
+await leadCommand('cases', 'upload', { document: 'Passport', file: sharedFile }, registeredCase)
+const otherCase = registration.caseIds.find((key) => key !== registeredCase)
+const sibling = (await fs.doc('hb_cases/' + otherCase).get()).data()
+assert.equal(sibling.docs.Passport.versions[0].file.path, sharedFile.path)
+const stored = (await fs.doc('hb_objects/' + sharedFile.path.split('/').at(-1)).get()).data()
+assert.ok(registration.caseIds.every((key) => stored.refs.includes('hb_cases/' + key)))
+console.log(
+  'Registered two university applications atomically and verified both reference one storage object.',
+)

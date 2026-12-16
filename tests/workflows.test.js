@@ -528,3 +528,68 @@ test('partner notices stay in the intended workspace and retain replies and read
   await act('messages', 'archiveNotice', {}, notice)
   assert.equal((await db.get('messages', notice)).status, 'Archived')
 })
+
+test('registration shares student evidence and retains independent university outcomes', async () => {
+  const { act, db, admin, student } = fixture()
+  for (const id of ['second', 'third'])
+    db.put('courses', { ...(await db.get('courses', 'programme')), id, university: id })
+  const adviser = {
+    ...(await db.get('members', admin.email)),
+    id: 'adviser@example.test',
+    email: 'adviser@example.test',
+    roleId: 'counsellor',
+  }
+  db.put('members', adviser)
+  const lead = await act('leads', 'create', {
+    ...student,
+    source: 'Visit',
+    interest: 'Management',
+    next: 'Call',
+    due: '2026-12-20',
+    zipCode: '00112',
+    destination: 'UK',
+  })
+  assert.equal((await db.get('leads', lead)).owner, adviser.id)
+  await act(
+    'leads',
+    'status',
+    { status: 'Contacted', reason: 'Spoke to student', due: '2026-12-22' },
+    lead,
+    await identity(db, adviser.email),
+  )
+  const first = await act('leads', 'register', { courseIds: ['programme', 'second'] }, lead)
+  const registered = await db.get('leads', lead)
+  const second = registered.caseIds[1]
+  assert.equal(registered.status, 'Converted')
+  assert.equal((await db.get('cases', second)).studentId, registered.studentId)
+  assert.equal((await db.get('cases', first)).zipCode, '00112')
+  await assert.rejects(act('leads', 'addUniversity', { courseIds: ['second'] }, lead), /already/)
+  const upload = (id, document) =>
+    act(
+      'cases',
+      'upload',
+      { document, file: { path: 'evidence/test/' + id + '-' + document, name: document + '.pdf' } },
+      id,
+    )
+  for (const label of (await db.get('cases', first)).required) await upload(first, label)
+  const sibling = await db.get('cases', second)
+  assert.deepEqual(sibling.docs.Passport, (await db.get('cases', first)).docs.Passport)
+  assert.equal(sibling.docs['Statement of purpose'], undefined)
+  const third = await act('leads', 'addUniversity', { courseIds: ['third'] }, lead)
+  assert.deepEqual((await db.get('cases', third)).docs.Passport, sibling.docs.Passport)
+  await assert.rejects(act('cases', 'submit', {}, second), /checklist/)
+  await upload(second, 'Statement of purpose')
+  for (const id of [first, second]) await act('cases', 'submit', {}, id)
+  await act('cases', 'accept', { date: '2026-12-21' }, first)
+  await act('cases', 'reject', { date: '2026-12-21', reason: 'University decision' }, second)
+  await act('cases', 'universityOffer', { date: '2026-12-22', file }, first)
+  const offered = await db.get('cases', first)
+  assert.equal(offered.stage, 'Offer received')
+  assert.equal((await db.get('cases', second)).stage, 'Rejected')
+  assert.equal((await db.get('cases', third)).stage, 'Draft')
+  assert.equal(
+    projectRow({ ...admin, grants: ['evidence'] }, 'cases', offered).history.at(-1).file,
+    undefined,
+  )
+  assert.deepEqual(offered.history.at(-1).file, file)
+})

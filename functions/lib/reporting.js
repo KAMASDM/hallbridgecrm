@@ -73,6 +73,8 @@ export function reporting(
         ['Agency applications', apps.filter((a) => a.route === 'Agency').length, '', ''],
         ['Distinct students', new Set(apps.map((a) => a.studentId || a.id)).size, '', ''],
         ...[
+          'Accepted',
+          'Offer received',
           'Conditional offer',
           'Mock PCI',
           'Formal PCI',

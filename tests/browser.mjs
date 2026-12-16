@@ -78,6 +78,34 @@ try {
   await page.getByRole('button', { name: 'Compose message', exact: true }).click()
   await page.locator('dialog').getByLabel('Application', { exact: true }).selectOption({ index: 1 })
   await page.getByRole('button', { name: 'Queue communication' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.locator('nav').getByRole('button', { name: 'Direct enquiries' }).click()
+  await page.getByRole('button', { name: 'New enquiry', exact: true }).click()
+  for (const [label, value] of Object.entries({
+    'Student name': 'Mobile Enquiry',
+    'Email address': 'mobile-enquiry@example.test',
+    'Phone with country code': '+919123456789',
+    'State or union territory': 'Maharashtra',
+    City: 'Pune',
+    'Enquiry source': 'Visit',
+    'Course interest': 'Management',
+    'Next action': 'Call',
+    'Follow-up date': '2027-01-04',
+  }))
+    await form.getByLabel(label, { exact: true }).fill(value)
+  assert.equal(await form.getByLabel('Country of residence').inputValue(), 'India')
+  await form.getByRole('button', { name: 'Create enquiry' }).click()
+  await page.getByRole('button', { name: 'Register student', exact: true }).click()
+  const programmes = form.getByRole('checkbox')
+  await programmes.nth(0).check()
+  await programmes.nth(1).check()
+  await form.getByRole('button', { name: 'Save changes' }).click()
+  await page.getByRole('heading', { name: 'Mobile Enquiry', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Documents', exact: true }).click()
+  await page.getByText('Specific to this university application.', { exact: true }).waitFor()
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.getByRole('button', { name: '← Applications' }).click()
   await page.getByRole('button', { name: 'Account', exact: true }).click()
   await page.getByLabel('Sample role').selectOption('sara@example.test')
   await page.getByRole('heading', { name: 'Admissions overview.' }).waitFor()

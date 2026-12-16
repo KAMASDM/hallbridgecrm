@@ -26,7 +26,7 @@ const instructions = {
     'Open a task to review its owner, due date and linked application. Mark it done when the work is complete.',
   messages: 'Open a message to review its recipient, application reference and delivery status.',
   leads:
-    'Record the enquiry and follow-up date. When the student is ready, open the enquiry and convert it to a draft.',
+    'Record the enquiry and follow-up date. The assigned adviser records each conversation. When the student registers, choose Register student and select their university programmes.',
   hr: 'Choose an HR tab and open a record to see the actions available to you.',
   cases: 'Select a student to see the current step, required documents and available actions.',
 }

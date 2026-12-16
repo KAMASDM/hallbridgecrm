@@ -261,7 +261,7 @@ function App() {
           ? 'Submitted for independent approval'
           : 'Changes saved',
     )
-    if (op === 'convert') open('cases', id)
+    if (['convert', 'register', 'addUniversity'].includes(op)) open('cases', id)
     return id
   }
   const create = (type) => {
@@ -293,15 +293,28 @@ function App() {
       nextHint:
         type === 'cases'
           ? 'After saving, open Documents on the student dashboard and complete the admission checklist.'
-          : type === 'roles'
-            ? 'After saving, assign this role in Team members.'
-            : type === 'members'
-              ? 'The invitee will receive an activation email and then verify their address.'
-              : undefined,
+          : type === 'leads'
+            ? 'Your assigned adviser follows up here. Once the student registers, select Register student to choose their university programmes.'
+            : type === 'roles'
+              ? 'After saving, assign this role in Team members.'
+              : type === 'members'
+                ? 'The invitee will receive an activation email and then verify their address.'
+                : undefined,
       initial: {
         org: actor.org,
         ...(type === 'courses' ? { university: 'York St John University' } : {}),
-        owner: actor.email,
+        owner: type === 'leads' ? '' : actor.email,
+        ...(type === 'leads'
+          ? {
+              country: 'India',
+              destination: 'UK',
+              visaRefusal: 'No',
+              source: 'Direct enquiry',
+              interest: 'To be discussed',
+              next: 'Contact student',
+              due: new Date().toLocaleDateString('en-CA'),
+            }
+          : {}),
         preference: 'Email and WhatsApp',
         date: new Date().toISOString().slice(0, 10),
       },

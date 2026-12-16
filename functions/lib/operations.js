@@ -2,6 +2,8 @@ import { internal, field } from './catalog.js'
 export const sla = {
   Submitted: 3,
   Assessment: 5,
+  Accepted: 7,
+  'Offer received': 14,
   'Awaiting documents': 7,
   'Ready for decision': 3,
   'Conditional offer': 14,
@@ -20,6 +22,8 @@ export const isStalled = (r, now = Date.now()) =>
   (now - Date.parse(r.stageSince || r.updated)) / 86400000 > sla[r.stage]
 export const autoTasks = {
   submit: ['Review new application', 3],
+  accept: ['Upload university offer letter', 7],
+  universityOffer: ['Review university offer and next steps', 7],
   query: ['Follow up on replacement evidence', 5],
   offer: ['Schedule mock PCI', 7],
   pci: ['Follow up on PCI result', 5],
@@ -83,7 +87,11 @@ export function projectRow(a, t, row) {
         return { action: entry.action, at: entry.at, stage: entry.stage }
       const { file, ...data } = entry
       return file &&
-        (['Issue conditional offer', 'Issue revised offer'].includes(entry.action)
+        ([
+          'Upload university offer letter',
+          'Issue conditional offer',
+          'Issue revised offer',
+        ].includes(entry.action)
           ? readOffers
           : readEvidence)
         ? entry

@@ -123,6 +123,8 @@ export const baseRoles = [
 export const stages = [
   'Draft',
   'Submitted',
+  'Accepted',
+  'Offer received',
   'Assessment',
   'Awaiting documents',
   'Ready for decision',
@@ -153,6 +155,10 @@ export const categories = {
   offer: [
     'Conditional offer',
     'Your conditional offer is available. Please review the letter and outstanding conditions.',
+  ],
+  universityOffer: [
+    'University offer received',
+    'Your university has sent an offer letter. Please contact your adviser to review the letter and respond by the university deadline.',
   ],
   mock: [
     'Mock PCI appointment',
@@ -192,6 +198,7 @@ const emailActions = {
   acknowledgement: ['Contact my admissions adviser'],
   documents: ['Arrange secure document submission'],
   offer: ['Discuss my offer conditions'],
+  universityOffer: ['Review my offer with my adviser'],
   mock: ['Confirm my interview availability'],
   pci: ['Discuss my interview outcome'],
   payment: ['Ask about my payment record'],
@@ -303,12 +310,30 @@ export const actions = {
     right: 'assess',
     fields: [f('notes', 'Assessment decision', 'textarea')],
   },
+  accept: {
+    label: 'Record university acceptance',
+    from: ['Submitted', 'Assessment', 'Ready for decision'],
+    to: 'Accepted',
+    right: 'assess',
+    fields: [f('date', 'University decision date', 'date')],
+  },
   reject: {
     label: 'Reject application',
-    from: ['Assessment', 'Ready for decision'],
+    from: ['Submitted', 'Assessment', 'Ready for decision'],
     to: 'Rejected',
     right: 'assess',
     fields: [f('reason', 'Decision reason', 'textarea'), f('date', 'Decision date', 'date')],
+  },
+  universityOffer: {
+    label: 'Upload university offer letter',
+    from: ['Accepted'],
+    to: 'Offer received',
+    right: 'offer',
+    fields: [
+      f('file', 'University offer letter', 'file'),
+      f('date', 'Letter date', 'date'),
+      f('conditions', 'Offer conditions', 'textarea', null, false),
+    ],
   },
   offer: {
     label: 'Issue conditional offer',
@@ -324,7 +349,7 @@ export const actions = {
   },
   mock: {
     label: 'Schedule mock PCI',
-    from: ['Conditional offer', 'Mock PCI', 'Retest approved'],
+    from: ['Offer received', 'Conditional offer', 'Mock PCI', 'Retest approved'],
     to: 'Mock PCI',
     right: 'progress',
     fields: [
@@ -336,7 +361,14 @@ export const actions = {
   conditions: {
     label: 'Update offer conditions',
     right: 'offer',
-    from: ['Conditional offer', 'Mock PCI', 'Formal PCI', 'PCI passed', 'Payment'],
+    from: [
+      'Offer received',
+      'Conditional offer',
+      'Mock PCI',
+      'Formal PCI',
+      'PCI passed',
+      'Payment',
+    ],
     fields: [f('conditions', 'Remaining conditions or confirmation', 'textarea')],
   },
   feedback: {
@@ -395,6 +427,7 @@ export const actions = {
     label: 'Set visa document requirements',
     right: 'progress',
     from: [
+      'Offer received',
       'Conditional offer',
       'Mock PCI',
       'Formal PCI',

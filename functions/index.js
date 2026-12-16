@@ -40,7 +40,15 @@ const repo = (txn) => {
       return writes.has(ref.path) ? writes.get(ref.path).row : remember(await fetch(ref)) || null
     },
     async find(t, k, v) {
-      return (await fetch(coll(t).where(k, '==', v))).docs.map(remember)
+      const rows = new Map(
+        (await fetch(coll(t).where(k, '==', v))).docs.map((d) => [d.id, remember(d)]),
+      )
+      for (const { ref, row } of writes.values()) {
+        if (ref.parent.id !== coll(t).id) continue
+        if (row?.[k] === v) rows.set(ref.id, row)
+        else rows.delete(ref.id)
+      }
+      return [...rows.values()]
     },
     put(t, row) {
       const ref = coll(t).doc(row.id)

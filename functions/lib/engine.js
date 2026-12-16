@@ -349,6 +349,18 @@ export async function command(db, a, c, now, id, approved = false) {
     while (await db.get('courses', key)) key = base + '_' + ++suffix
     return key
   }
+  const siblings = async (studentId, agency) =>
+    (await db.find('cases', 'studentId', studentId)).filter(
+      (row) => row.org === agency && !row.disposed,
+    )
+  const shareVersions = (docs, label, versions) => {
+    if (label === 'Statement of purpose') return
+    const previous = docs[label]?.versions || []
+    const paths = new Set(previous.map((v) => v.file.path))
+    const added = versions.filter((v) => !paths.has(v.file.path))
+    if (added.length)
+      docs[label] = { status: 'Uploaded', reason: '', versions: [...previous, ...added] }
+  }
   const newCase = async (d, source, agency, lead) => {
     const course = await db.get('courses', d.courseId)
     must(course?.status === 'Active', 'Select an available programme')
@@ -356,7 +368,7 @@ export async function command(db, a, c, now, id, approved = false) {
     if (studentId) {
       const previous = await db.find('cases', 'studentId', studentId)
       must(
-        previous.some((r) => scope(a, r) && norm(r.email) === d.email),
+        previous.some((r) => !r.disposed && r.org === agency && norm(r.email) === d.email),
         'Student ID and email must match a previous application',
       )
     } else {
@@ -365,6 +377,10 @@ export async function command(db, a, c, now, id, approved = false) {
         previous.find((r) => r.org === agency && norm(r.name) === norm(d.name))?.studentId ||
         'ST-' + id().replaceAll('-', '').toUpperCase()
     }
+    const docs = {}
+    for (const sibling of await siblings(studentId, agency))
+      for (const [label, evidence] of Object.entries(sibling.docs || {}))
+        shareVersions(docs, label, evidence.versions || [])
     let ref
     do {
       ref = 'HB-' + id().replaceAll('-', '').slice(0, 12).toUpperCase()
@@ -396,6 +412,7 @@ export async function command(db, a, c, now, id, approved = false) {
         source: lead?.source || source,
         owner: lead?.owner || '',
         counsellor: lead?.owner || '',
+        university: course.university || '',
         course: course.name,
         campus: course.campus,
         level: course.level,
@@ -405,7 +422,7 @@ export async function command(db, a, c, now, id, approved = false) {
         admissionsCircumstances: d.admissionsCircumstances || [],
         stage: 'Draft',
         next: 'Complete application',
-        docs: {},
+        docs,
         closed: null,
         stageSince: now,
         history: [...(lead?.history || []), event('Application created', {})],
@@ -560,8 +577,31 @@ export async function command(db, a, c, now, id, approved = false) {
       must(org === internal)
       result = make(type, { ...d, status: 'In review' })
     } else if (type === 'leads') {
+      if (!d.owner) {
+        const eligible = []
+        for (const member of await db.find('members', 'org', internal)) {
+          if (member.status === 'Active' && has(await identity(db, member.id), 'leads'))
+            eligible.push(member)
+        }
+        const load = new Map()
+        for (const lead of await db.find('leads', 'org', internal))
+          if (!lead.closed && !lead.caseId) load.set(lead.owner, (load.get(lead.owner) || 0) + 1)
+        eligible.sort(
+          (a, b) =>
+            Number(b.roleId === 'counsellor') - Number(a.roleId === 'counsellor') ||
+            (load.get(a.id) || 0) - (load.get(b.id) || 0) ||
+            a.id.localeCompare(b.id),
+        )
+        d.owner = eligible[0]?.id
+      }
+      must(d.owner, 'Add an active adviser with enquiry access first')
       const officer = await db.get('members', d.owner)
-      must(officer?.org === internal && officer.status === 'Active', 'Choose an active counsellor')
+      must(
+        officer?.org === internal &&
+          officer.status === 'Active' &&
+          has(await identity(db, d.owner), 'leads'),
+        'Choose an active adviser with enquiry access',
+      )
       result = make(type, { ...d, status: 'New', history: [event('Enquiry captured', {})] })
       make('tasks', {
         name: 'Follow up: ' + d.name,
@@ -904,9 +944,21 @@ export async function command(db, a, c, now, id, approved = false) {
           'Record is held or outside the approved disposal window',
         )
         must(!r.disposed, 'Already anonymised')
-        const related = type === 'cases' && r.leadId ? await db.get('leads', r.leadId) : null
+        let related = type === 'cases' && r.leadId ? await db.get('leads', r.leadId) : null
         if (type === 'leads' && r.caseId) must(false, 'Review the linked application as one case')
         if (related) must(!related.hold, 'Linked lead is held')
+        if (related) {
+          const remaining = (await db.find('cases', 'leadId', related.id)).filter(
+            (app) => app.id !== r.id && !app.disposed,
+          )
+          if (remaining.length) {
+            update('leads', related, {
+              caseIds: remaining.map((app) => app.id),
+              caseId: remaining[0].id,
+            })
+            related = null
+          }
+        }
         if (type === 'cases') {
           for (const m of await db.find('applicationChat', 'caseId', r.id))
             db.remove('applicationChat', m.id)
@@ -996,8 +1048,22 @@ export async function command(db, a, c, now, id, approved = false) {
         ),
         course = await read('courses', d.courseId).catch(() => db.get('courses', d.courseId))
       must(course?.status === 'Active', 'Choose an available programme')
+      if (course.id !== r.courseId) {
+        must(
+          !r.docs?.['Statement of purpose']?.versions?.length,
+          'Create a separate application after uploading a programme-specific SOP',
+        )
+        if (r.leadId)
+          must(
+            !(await db.find('cases', 'leadId', r.leadId)).some(
+              (app) => !app.disposed && app.id !== r.id && app.courseId === course.id,
+            ),
+            'This programme already has an application',
+          )
+      }
       result = update(type, r, {
         ...d,
+        university: course.university || '',
         course: course.name,
         intake: course.intake,
         campus: course.campus,
@@ -1096,10 +1162,10 @@ export async function command(db, a, c, now, id, approved = false) {
           'Complete the required document checklist',
         )
         p.submitted = now
-        p.next = 'Assign for assessment'
+        p.next = 'Record the university decision'
         if (r.leadId) {
           const l = await read('leads', r.leadId)
-          update('leads', l, { status: 'Converted', submitted: now })
+          if (!l.submitted) update('leads', l, { status: 'Converted', submitted: now })
         }
       }
       if (['upload', 'query', 'review'].includes(c.op)) {
@@ -1121,6 +1187,20 @@ export async function command(db, a, c, now, id, approved = false) {
                 : prev.versions,
           },
         }
+        if (c.op === 'upload' && d.document !== 'Statement of purpose' && r.studentId)
+          for (const sibling of await siblings(r.studentId, r.org)) {
+            if (sibling.id === r.id) continue
+            const docs = { ...sibling.docs }
+            shareVersions(docs, d.document, p.docs[d.document].versions.slice(-1))
+            if (docs[d.document] !== sibling.docs?.[d.document])
+              update('cases', sibling, {
+                docs,
+                history: [
+                  ...sibling.history,
+                  event('Student document shared', { document: d.document }),
+                ],
+              })
+          }
         if (
           c.op === 'upload' &&
           r.stage === 'Awaiting documents' &&
@@ -1144,6 +1224,7 @@ export async function command(db, a, c, now, id, approved = false) {
         )
         must(!missing.length, 'Review and accept visa evidence: ' + missing.join(', '))
       }
+      if (c.op === 'accept') p.next = 'Upload university offer letter'
       if (c.op === 'payment') must(+d.amount > 0, 'Payment must be greater than zero')
       if (c.op === 'cas')
         must(
@@ -1157,7 +1238,7 @@ export async function command(db, a, c, now, id, approved = false) {
           'Verify the payment receipt first',
         )
       if (c.op === 'conditions') p.conditions = d.conditions
-      if (['offer', 'revise'].includes(c.op)) p.conditions = d.conditions
+      if (['offer', 'revise', 'universityOffer'].includes(c.op)) p.conditions = d.conditions || ''
       if (c.op === 'note') {
         result = make('notes', {
           name: d.notes,
@@ -1224,6 +1305,7 @@ export async function command(db, a, c, now, id, approved = false) {
         const notification = {
           query: 'documents',
           offer: 'offer',
+          universityOffer: 'universityOffer',
           revise: 'offer',
           mock: 'mock',
           pci: 'pci',
@@ -1314,8 +1396,60 @@ export async function command(db, a, c, now, id, approved = false) {
       }
     } else if (type === 'leads') {
       need(a, 'leads')
-      must(!r.caseId && r.status !== 'Closed', 'Enquiry is closed or linked')
-      if (c.op === 'convert') {
+      must(
+        r.status !== 'Closed' && (!r.caseId || c.op === 'addUniversity'),
+        'Enquiry is closed or linked',
+      )
+      if (['register', 'addUniversity'].includes(c.op)) {
+        must(c.op === 'register' || r.caseId, 'Register the student first')
+        const ids = input.courseIds
+        must(
+          Array.isArray(ids) &&
+            ids.length &&
+            ids.every((id) => typeof id === 'string' && id && !id.includes('/')) &&
+            new Set(ids).size === ids.length,
+          'Choose one or more distinct programmes',
+        )
+        let studentId = r.studentId || (r.caseId ? (await read('cases', r.caseId)).studentId : '')
+        const linked = await db.find('cases', 'leadId', r.id)
+        must(
+          !linked.some((app) => !app.disposed && ids.includes(app.courseId)),
+          'This programme already has an application',
+        )
+        const profile = Object.fromEntries(
+          forms.leads
+            .filter((f) => f.key in r && !['next', 'due'].includes(f.key))
+            .map((f) => [f.key, r[f.key]]),
+        )
+        const caseIds = linked.filter((app) => !app.disposed).map((app) => app.id)
+        for (const courseId of ids) {
+          const application = await newCase(
+            { ...profile, courseId, studentId },
+            'Direct',
+            internal,
+            r,
+          )
+          result ||= application
+          studentId = application.studentId
+          caseIds.push(application.id)
+        }
+        update(type, r, {
+          studentId,
+          caseIds,
+          caseId: r.caseId || result.id,
+          registeredAt: r.registeredAt || now,
+          status: 'Converted',
+          history: [
+            ...r.history,
+            event(c.op === 'register' ? 'Student registered' : 'Applications added', {
+              programmes: ids,
+            }),
+          ],
+        })
+        for (const task of await db.find('tasks', 'leadId', r.id))
+          if (task.status !== 'Done' && task.name.startsWith('Follow up:'))
+            update('tasks', task, { status: 'Done' })
+      } else if (c.op === 'convert') {
         result = await newCase(
           {
             ...Object.fromEntries(
@@ -1338,6 +1472,13 @@ export async function command(db, a, c, now, id, approved = false) {
           'Invalid lead stage',
         )
         must(input.status !== 'Closed' || input.reason, 'Enter a closure reason')
+        for (const task of await db.find('tasks', 'leadId', r.id)) {
+          if (task.status !== 'Done' && task.name.startsWith('Follow up:'))
+            update('tasks', task, {
+              due: input.due || r.due,
+              status: input.status === 'Closed' ? 'Done' : task.status,
+            })
+        }
         result = update(type, r, {
           status: input.status,
           next: input.next || r.next,
