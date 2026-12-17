@@ -1,3 +1,4 @@
+import { MockQuestions } from './MockQuestions'
 import { validate } from '../functions/lib/engine.js'
 import ProgrammePicker from './ProgrammePicker'
 import { indiaCities } from './enquiryLocations.js'
@@ -275,6 +276,7 @@ export function Fields({ fields, values, set, enquiry = false }) {
         }
         return (
           <React.Fragment key={f.key}>
+            {f.mockRound && <MockQuestions round={f.mockRound} expanded />}
             <label
               key={f.key}
               className={['textarea', 'course', 'file'].includes(f.type) ? 'span2' : ''}

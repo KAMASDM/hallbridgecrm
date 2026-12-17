@@ -373,14 +373,14 @@ export const actions = {
     from: ['Mock PCI 1', 'Mock PCI'],
     to: 'Mock PCI 2',
     right: 'progress',
-    fields: [f('feedback', 'Mock PCI 1 feedback', 'textarea'), ...interview],
+    fields: [{ ...f('feedback', 'Mock PCI 1 feedback', 'textarea'), mockRound: 1 }, ...interview],
   },
   formalBooking: {
     label: 'Complete Mock PCI 2 and book formal PCI',
     from: ['Mock PCI 2'],
     to: 'Formal PCI',
     right: 'progress',
-    fields: [f('feedback', 'Mock PCI 2 feedback', 'textarea'), ...interview],
+    fields: [{ ...f('feedback', 'Mock PCI 2 feedback', 'textarea'), mockRound: 2 }, ...interview],
   },
   resit: {
     label: 'Book PCI resit',

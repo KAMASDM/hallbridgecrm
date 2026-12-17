@@ -1,3 +1,4 @@
+import { MockQuestions } from './MockQuestions'
 import React from 'react'
 import { ClipboardList, Files, GraduationCap, MessagesSquare, Plane } from 'lucide-react'
 const phases = [
@@ -81,6 +82,24 @@ export function InterviewHandoff({ record: r }) {
         <li>Mock PCI 2 — give feedback and book formal PCI.</li>
         <li>Formal PCI — record the result or book a resit.</li>
       </ol>
+      <h3>Officer’s practice guide</h3>
+      <p>
+        Keep the student’s offer and course page handy. In the feedback field, record a strength, a
+        point to verify and what to practise before the next appointment.
+      </p>
+      <MockQuestions round={1} expanded={['Mock PCI', 'Mock PCI 1'].includes(r.stage)} />
+      <MockQuestions round={2} expanded={r.stage === 'Mock PCI 2'} />
+      <p>
+        These are Hallbridge practice questions. York St John contacts selected applicants about its
+        own pre-CAS interview or questionnaire.{' '}
+        <a
+          href="https://www.yorksj.ac.uk/international/international-offer-holders/preparing-for-cas/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          University preparation guidance
+        </a>
+      </p>
       {last && (
         <p>
           Latest booking · {last.appointment.replace('T', ' ')} {last.timezone} · {last.owner}

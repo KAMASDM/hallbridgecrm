@@ -2187,3 +2187,9 @@ dialog .modal.intake-drawer {
 .interview-desk > .secondary {
   margin: 4px 8px 6px 0;
 }
+
+.mock-questions { margin: 10px 0; padding: 8px 14px; border: 1px solid #dfd4e9; background: #faf7fd; border-radius: 12px; }
+.mock-questions summary { cursor: pointer; color: #563b70; font-weight: 650; }
+.mock-questions p, .mock-questions li { font-size: .92rem; line-height: 1.55; }
+.mock-questions ol { padding-left: 1.4rem; }
+.mock-questions li + li { margin-top: .6rem; }
