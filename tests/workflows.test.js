@@ -26,6 +26,7 @@ function fixture() {
     id: 'programme',
     org: 'hallbridge',
     name: 'Management',
+    internationalFee: '£2,000 full course',
     intake: 'September',
     campus: 'York',
     level: 'UG',
@@ -105,10 +106,33 @@ test('direct enquiry converts, documents are versioned, retest and visa evidence
     timezone: 'Asia/Kolkata',
     owner: admin.email,
   })
-  await step('feedback', { attendance: 'Attended', feedback: 'Prepared', next: 'Formal interview' })
-  await step('pci', { result: 'Failed', notes: 'Retest requested', date: '2026-12-15' })
-  await step('retest', { reason: 'Approved' })
+  const appointment = {
+    appointment: '2026-12-16T10:00',
+    timezone: 'Asia/Kolkata',
+    owner: admin.email,
+  }
+  await assert.rejects(step('pci', { result: 'Passed' }), /stage/)
+  const mockTask = (await db.find('tasks', 'caseId', id)).find((t) => t.operation === 'mockTwo')
+  await assert.rejects(
+    act('tasks', 'status', { status: 'Done' }, mockTask.id),
+    /linked application/,
+  )
+  await act(
+    'tasks',
+    'perform',
+    {
+      caseVersion: (await db.get('cases', id)).updated,
+      values: { ...appointment, feedback: 'Prepared' },
+    },
+    mockTask.id,
+  )
+  assert.equal((await db.get('tasks', mockTask.id)).status, 'Done')
+  await step('formalBooking', { ...appointment, feedback: 'Ready for formal interview' })
+  await step('pci', { result: 'Pending', notes: 'Awaiting decision', date: '2026-12-15' })
+  await step('resit', { ...appointment, reason: 'University requires another interview' })
+  await assert.rejects(step('resit', appointment), /stage/)
   await step('pci', { result: 'Passed', notes: 'Second attempt', date: '2026-12-16' })
+  await assert.rejects(step('depositReview', { tuition: 2000 }), /50%/)
   await step('payment', {
     amount: 1000,
     currency: 'GBP',
@@ -117,7 +141,40 @@ test('direct enquiry converts, documents are versioned, retest and visa evidence
     verification: 'Verified',
     file,
   })
-  await step('cas', { reference: 'CAS-101', date: '2026-12-17', file })
+  await assert.rejects(
+    step('payment', {
+      amount: 1000,
+      currency: 'GBP',
+      reference: 'TX',
+      date: '2026-12-16',
+      verification: 'Verified',
+      file,
+    }),
+    /already/,
+  )
+  await step('casLetter', { reference: 'CAS-101', date: '2026-12-17', file })
+  await step('depositReview', { tuition: 2000 })
+  const cas = { reference: 'CAS-101', date: '2026-12-17' }
+  await assert.rejects(step('cas', cas), /financial and TB/)
+  await assert.rejects(
+    step('financeReview', { status: 'Requirements met', notes: 'Checked' }),
+    /financial evidence/,
+  )
+  await step('upload', { document: 'Pre-CAS financial evidence', file })
+  await step('review', {
+    document: 'Pre-CAS financial evidence',
+    status: 'Accepted',
+    reason: 'Confirmed',
+  })
+  await step('review', {
+    document: 'Approved-clinic TB certificate',
+    status: 'Not applicable',
+    reason: 'Individual checklist reviewed',
+  })
+  await step('financeReview', { status: 'Requirements met', notes: 'Confirmed' })
+  await assert.rejects(step('cas', cas), /offer conditions/)
+  await step('clearConditions', { notes: 'English condition satisfied' })
+  await step('cas', cas)
   const visa = { reference: 'GWF123', date: '2026-12-17' }
   await assert.rejects(step('visa', visa), /requirements first/)
   await step('visaChecklist', {
@@ -429,7 +486,7 @@ test('a final-year master’s applicant supplies interim evidence at admission a
   assert.deepEqual(r.casRequired, ['UG transcript', 'UG degree certificate'])
   db.put('cases', {
     ...r,
-    stage: 'Payment',
+    stage: 'Financial and TB documents',
     history: [{ action: 'Record payment', verification: 'Verified' }],
   })
   await assert.rejects(
@@ -606,7 +663,7 @@ test('registration shares student evidence and retains independent university ou
   await act('cases', 'reject', { date: '2026-12-21', reason: 'University decision' }, second)
   await act('cases', 'universityOffer', { date: '2026-12-22', file }, first)
   const offered = await db.get('cases', first)
-  assert.equal(offered.stage, 'Offer received')
+  assert.equal(offered.stage, 'Unconditional offer')
   assert.equal((await db.get('cases', second)).stage, 'Rejected')
   assert.equal((await db.get('cases', third)).stage, 'Draft')
   assert.equal(
@@ -644,4 +701,37 @@ test('application picker permissions and eligibility are enforced when saving', 
     intake,
   )
   assert.equal((await db.get('cases', id)).email, student.email)
+})
+
+test('information requests, final decisions and post-offer evidence preserve the application stage', async () => {
+  const { act, db, student, createApplication, admin } = fixture()
+  const id = await createApplication(student)
+  const at = async (stage) => db.put('cases', { ...(await db.get('cases', id)), stage })
+  const step = (op, data) => act('cases', op, data, id)
+  await at('Submitted')
+  await step('outstanding', { notes: 'Confirm the intended intake' })
+  await assert.rejects(step('assess', { notes: 'Reviewing' }), /information received/)
+  await step('informationReceived', { notes: 'September confirmed by student' })
+  await step('unconditional', { date: '2026-12-16', file })
+  const offered = await db.get('cases', id)
+  assert.equal(offered.stage, 'Unconditional offer')
+  assert.equal(
+    projectRow({ ...admin, grants: ['evidence'] }, 'cases', offered).history.at(-1).file,
+    undefined,
+  )
+  await step('requestEvidence', {
+    document: 'Pre-CAS financial evidence',
+    reason: 'Supply statements',
+  })
+  assert.equal((await db.get('cases', id)).stage, 'Unconditional offer')
+  await at('Formal PCI')
+  await step('pci', { result: 'Failed', date: '2026-12-20', notes: 'University final decision' })
+  assert.ok((await db.get('cases', id)).closed)
+  await assert.rejects(step('retest', { reason: 'Another attempt' }))
+  const second = await createApplication(student)
+  db.put('cases', { ...(await db.get('cases', second)), stage: 'CAS issued' })
+  await act('cases', 'notProceeding', { reason: 'Student postponed studies' }, second)
+  const stopped = await db.get('cases', second)
+  assert.equal(stopped.stage, 'Not proceeding')
+  assert.equal(stopped.history.at(-1).reason, 'Student postponed studies')
 })

@@ -1,3 +1,4 @@
+import { hasOffer } from '../functions/lib/postApplication.js'
 import React, { useState } from 'react'
 import {
   Files,
@@ -76,7 +77,7 @@ export function Dashboard() {
     [intake, si] = useState('')
   const apps = data.cases.filter((a) => !intake || a.intake === intake),
     submitted = apps.filter((a) => a.submitted),
-    offers = apps.filter((a) => milestone(a, 'Conditional offer')),
+    offers = apps.filter(hasOffer),
     enrolled = apps.filter((a) => milestone(a, 'Enrolled')),
     tasks = data.tasks
       .filter((t) => t.status !== 'Done' && (!intake || apps.some((a) => a.id === t.caseId)))
@@ -178,7 +179,7 @@ export function Dashboard() {
       <div className="stats">
         {[
           [Files, 'Applications', submitted.length, 'Submitted applications', 'cases'],
-          [MailCheck, 'Offers issued', offers.length, 'Conditional offers', 'cases'],
+          [MailCheck, 'Offers issued', offers.length, 'University offers', 'cases'],
           [GraduationCap, 'Enrolments', enrolled.length, 'Confirmed students', 'reports'],
           [Clock3, 'Open tasks', tasks.length, 'Across the work queue', 'tasks'],
         ].map(([Icon, title, value, desc, page], i) => (

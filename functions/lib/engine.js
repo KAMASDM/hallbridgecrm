@@ -1,3 +1,14 @@
+import {
+  catalogueTuition,
+  paidPence,
+  financeEvidence,
+  financeEvidenceMet,
+  offerStages,
+  availableDecision,
+  teamFor,
+  currentJobs,
+  checks,
+} from './postApplication.js'
 import { appliedEnquiry } from './enquiries.js'
 import { chatContext, checklistSource } from './chat.js'
 import { courseChange, courseIndex, courseKey, importCourseId } from './courseImport.js'
@@ -357,7 +368,7 @@ export async function command(db, a, c, now, id, approved = false) {
       (row) => row.org === agency && !row.disposed,
     )
   const shareVersions = (docs, label, versions) => {
-    if (label === 'Statement of purpose') return
+    if (['Statement of purpose', 'Offer condition documents'].includes(label)) return
     const previous = docs[label]?.versions || []
     const paths = new Set(previous.map((v) => v.file.path))
     const added = versions.filter((v) => !paths.has(v.file.path))
@@ -416,6 +427,7 @@ export async function command(db, a, c, now, id, approved = false) {
         owner: lead?.owner || '',
         counsellor: lead?.owner || '',
         university: course.university || '',
+        tuitionPence: catalogueTuition(course.internationalFee),
         course: course.name,
         campus: course.campus,
         level: course.level,
@@ -1068,6 +1080,7 @@ export async function command(db, a, c, now, id, approved = false) {
       }
       result = update(type, r, {
         ...d,
+        tuitionPence: catalogueTuition(course.internationalFee),
         university: course.university || '',
         course: course.name,
         intake: course.intake,
@@ -1089,6 +1102,7 @@ export async function command(db, a, c, now, id, approved = false) {
       const act = actions[c.op]
       must(act, 'Unknown workflow action')
       need(a, act.right)
+      must(availableDecision(r, c.op), 'This action is unavailable for this offer or decision')
       if (act.from) must(act.from.includes(r.stage), 'Action unavailable at this stage')
       const d = validate(documentFields(act.fields, r), input),
         p = {}
@@ -1173,13 +1187,31 @@ export async function command(db, a, c, now, id, approved = false) {
           if (!l.submitted) update('leads', l, { status: 'Applied', submitted: now })
         }
       }
-      if (['upload', 'query', 'review'].includes(c.op)) {
+      if (c.op === 'outstanding') p.outstandingInfo = [...(r.outstandingInfo || []), d.notes]
+      if (
+        ['assess', 'ready', 'informationReceived'].includes(c.op) &&
+        r.stage === 'Awaiting documents'
+      ) {
+        must(
+          !Object.values(r.docs || {}).some((x) => x.status === 'Replacement requested'),
+          'Supply the requested evidence first',
+        )
+        must(
+          c.op === 'informationReceived' || !r.outstandingInfo?.length,
+          'Record the outstanding information received first',
+        )
+        if (c.op === 'informationReceived') p.outstandingInfo = []
+      }
+      if (['upload', 'query', 'requestEvidence', 'review'].includes(c.op)) {
         const prev = r.docs[d.document] || { versions: [] }
         if (c.op === 'review' && d.status === 'Accepted')
           must(prev.versions.length, 'Upload evidence before accepting')
-        const status = { upload: 'Uploaded', query: 'Replacement requested', review: d.status }[
-          c.op
-        ]
+        const status = {
+          upload: 'Uploaded',
+          query: 'Replacement requested',
+          requestEvidence: 'Replacement requested',
+          review: d.status,
+        }[c.op]
         p.docs = {
           ...r.docs,
           [d.document]: {
@@ -1192,7 +1224,12 @@ export async function command(db, a, c, now, id, approved = false) {
                 : prev.versions,
           },
         }
-        if (c.op === 'upload' && d.document !== 'Statement of purpose' && r.studentId)
+        if (financeEvidence.includes(d.document) && r.financeStatus) p.financeStatus = 'Outstanding'
+        if (
+          c.op === 'upload' &&
+          !['Statement of purpose', 'Offer condition documents'].includes(d.document) &&
+          r.studentId
+        )
           for (const sibling of await siblings(r.studentId, r.org)) {
             if (sibling.id === r.id) continue
             const docs = { ...sibling.docs }
@@ -1200,6 +1237,9 @@ export async function command(db, a, c, now, id, approved = false) {
             if (docs[d.document] !== sibling.docs?.[d.document])
               update('cases', sibling, {
                 docs,
+                ...(financeEvidence.includes(d.document) && sibling.financeStatus
+                  ? { financeStatus: 'Outstanding' }
+                  : {}),
                 history: [
                   ...sibling.history,
                   event('Student document shared', { document: d.document }),
@@ -1209,6 +1249,7 @@ export async function command(db, a, c, now, id, approved = false) {
         if (
           c.op === 'upload' &&
           r.stage === 'Awaiting documents' &&
+          !r.outstandingInfo?.length &&
           !Object.values(p.docs).some((x) => x.status === 'Replacement requested')
         )
           p.stage = 'Assessment'
@@ -1230,20 +1271,149 @@ export async function command(db, a, c, now, id, approved = false) {
         must(!missing.length, 'Review and accept visa evidence: ' + missing.join(', '))
       }
       if (c.op === 'accept') p.next = 'Upload university offer letter'
-      if (c.op === 'payment') must(+d.amount > 0, 'Payment must be greater than zero')
+      if (c.op === 'payment') {
+        must(
+          d.currency.toUpperCase() === 'GBP' &&
+            /^\d+(?:\.\d{1,2})?$/.test(d.amount) &&
+            Number.isSafeInteger(Math.round(+d.amount * 100)) &&
+            +d.amount > 0,
+          'Enter a positive GBP payment to the nearest penny',
+        )
+        const previous = r.history
+          .filter(
+            (x) =>
+              x.action === 'Record payment' &&
+              x.reference?.trim().toLowerCase() === d.reference.toLowerCase(),
+          )
+          .at(-1)
+        must(
+          !previous || (previous.verification !== 'Verified' && +previous.amount === +d.amount),
+          'This payment reference has already been recorded with a verified or different amount',
+        )
+      }
+      if (c.op === 'depositReview') {
+        must(
+          /^\d+(?:\.\d{1,2})?$/.test(d.tuition),
+          'Enter a GBP tuition amount to the nearest penny',
+        )
+        p.tuitionPence = Math.round(+d.tuition * 100)
+        must(
+          Number.isSafeInteger(p.tuitionPence) &&
+            p.tuitionPence > 0 &&
+            (!r.tuitionPence || r.tuitionPence === p.tuitionPence),
+          'Use the tuition fee on this application',
+        )
+        must(
+          paidPence(r) >= Math.ceil(p.tuitionPence / 2),
+          'Verified GBP receipts must cover at least 50% of tuition',
+        )
+        p.financeStatus = 'Outstanding'
+      }
+      if (c.op === 'financeReview') {
+        must(
+          d.status !== 'Requirements met' || financeEvidenceMet(r),
+          'Review the financial evidence and record the TB certificate decision first',
+        )
+        p.financeStatus = d.status
+      }
+      if (c.op === 'retest') must(!r.finalPciFailure, 'The formal PCI decision is final')
+      if (c.op === 'checkpoint') {
+        must(checks[d.checkpoint]?.includes(r.stage), 'Milestone unavailable at this stage')
+        p.checkpoints = { ...r.checkpoints, [d.checkpoint]: d.date }
+      }
+      if (['offer', 'revise', 'universityOffer'].includes(c.op)) {
+        p.offerType = d.conditions ? 'Conditional' : 'Unconditional'
+        p.conditionsMet = !d.conditions
+      }
+      if (c.op === 'conditions') {
+        p.conditionsMet = false
+        p.offerType = 'Conditional'
+      }
+      if (['clearConditions', 'unconditional'].includes(c.op)) {
+        if (c.op === 'clearConditions')
+          must(r.conditions && !r.conditionsMet, 'No outstanding offer conditions')
+        p.conditionsMet = true
+        p.offerType = 'Unconditional'
+        if (
+          ['Submitted', 'Assessment', 'Ready for decision', 'Accepted', ...offerStages].includes(
+            r.stage,
+          )
+        )
+          p.stage = 'Unconditional offer'
+      }
       if (c.op === 'cas')
         must(
           (r.casRequired || []).every((k) => r.docs[k]?.status === 'Accepted'),
           'Review the final qualification evidence before recording CAS',
         )
-      if (c.op === 'cas')
+      if (c.op === 'cas') {
+        if (!d.file)
+          d.file = r.history
+            .filter((e) => e.action === 'Upload CAS letter' && e.reference === d.reference)
+            .at(-1)?.file
+        must(d.file, 'Upload the CAS letter or enter the reference from a saved CAS letter')
         must(
-          r.history.filter((e) => e.action === 'Record payment').at(-1)?.verification ===
-            'Verified',
-          'Verify the payment receipt first',
+          r.financeStatus === 'Requirements met' && financeEvidenceMet(r),
+          'Complete the financial and TB review first',
         )
+        must(!r.conditions || r.conditionsMet, 'Clear outstanding offer conditions first')
+        must(
+          r.tuitionPence > 0 && paidPence(r) >= Math.ceil(r.tuitionPence / 2),
+          'Verify the minimum deposit first',
+        )
+      }
       if (c.op === 'conditions') p.conditions = d.conditions
       if (['offer', 'revise', 'universityOffer'].includes(c.op)) p.conditions = d.conditions || ''
+      const requestedDocuments = []
+      if (p.offerType === 'Conditional' && d.conditions)
+        requestedDocuments.push(['Offer condition documents', d.conditions])
+      if (c.op === 'depositReview')
+        for (const label of financeEvidence) {
+          if (!['Accepted', 'Uploaded', 'Not applicable'].includes(r.docs?.[label]?.status))
+            requestedDocuments.push([
+              label,
+              label === financeEvidence[0]
+                ? 'Provide the requested bank statements or education loan letter.'
+                : 'Supply the certificate or ask Compliance to review applicability.',
+            ])
+        }
+      for (const [label, reason] of requestedDocuments) {
+        p.docs = {
+          ...(p.docs || r.docs),
+          [label]: { versions: r.docs?.[label]?.versions || [], status: 'Requested', reason },
+        }
+        if (r.org !== internal)
+          make(
+            'tasks',
+            {
+              org: r.org,
+              caseId: r.id,
+              name: 'Supply ' + label,
+              owner: '',
+              due: planned(now, 5),
+              status: 'To do',
+            },
+            r.id + '_request_' + label,
+          )
+      }
+      if (
+        p.conditionsMet &&
+        r.conditions &&
+        r.docs?.['Offer condition documents']?.status === 'Requested'
+      ) {
+        const label = 'Offer condition documents',
+          item = r.docs[label]
+        p.docs = {
+          ...r.docs,
+          [label]: {
+            ...item,
+            status: item.versions.length ? 'Accepted' : 'Not applicable',
+            reason: d.notes || 'University offer conditions cleared',
+          },
+        }
+        const task = await db.get('tasks', r.id + '_request_' + label)
+        if (task) update('tasks', task, { status: 'Done' })
+      }
       if (c.op === 'note') {
         result = make('notes', {
           name: d.notes,
@@ -1257,7 +1427,12 @@ export async function command(db, a, c, now, id, approved = false) {
       } else {
         p.stage = act.to || p.stage || r.stage
         if (c.op === 'pci')
-          p.stage = d.result === 'Pending' ? 'Formal PCI' : 'PCI ' + d.result.toLowerCase()
+          p.stage =
+            d.result === 'Pending' ? r.stage : d.result === 'Passed' ? 'Deposit due' : 'PCI failed'
+        if (c.op === 'pci' && d.result === 'Failed') p.finalPciFailure = true
+        if (c.op === 'revise' && offerStages.includes(r.stage)) p.stage = 'Conditional offer'
+        if (c.op === 'universityOffer')
+          p.stage = d.conditions ? 'Conditional offer' : 'Unconditional offer'
         if (c.op === 'outcome') p.stage = 'Visa ' + d.result.toLowerCase()
         if (c.op === 'enrol') p.stage = d.result === 'Expected' ? r.stage : d.result
         const { handoff, handoffOwner, ...publicUpdate } = d
@@ -1275,13 +1450,19 @@ export async function command(db, a, c, now, id, approved = false) {
         if (p.stage !== r.stage) p.stageSince = now
         if (c.op === 'assign')
           for (const task of await db.find('tasks', 'caseId', r.id))
-            if (task.org === internal && !task.owner && task.status !== 'Done')
+            if (task.org === internal && !task.workflowJob && !task.owner && task.status !== 'Done')
               update('tasks', task, { owner: d.owner })
         if (
           p.stage !== r.stage &&
-          ['Rejected', 'Visa refused', 'Visa withdrawn', 'Enrolled', 'Did not enrol'].includes(
-            p.stage,
-          )
+          [
+            'Rejected',
+            'Not proceeding',
+            'PCI failed',
+            'Visa refused',
+            'Visa withdrawn',
+            'Enrolled',
+            'Did not enrol',
+          ].includes(p.stage)
         )
           p.closed = now
         if (p.stage !== r.stage && autoTasks[c.op]) {
@@ -1289,8 +1470,74 @@ export async function command(db, a, c, now, id, approved = false) {
           p.next = name
           p.due = planned(now, days)
         }
+        if (c.op === 'retest') p.closed = null
+        const jobs = currentJobs({ ...r, ...p })
+        if (p.stage !== r.stage && jobs.length) {
+          p.next = jobs[0][0]
+          p.due = planned(now, jobs[0][3])
+        }
+        if (p.financeStatus === 'Requirements met')
+          p.next = r.conditions && !r.conditionsMet ? 'Confirm offer conditions met' : 'Record CAS'
+        if (p.conditionsMet && r.financeStatus === 'Requirements met' && !p.closed)
+          p.next = 'Record CAS'
+        if (p.closed) p.next = 'Review outcome history'
         result = update(type, r, p)
-        if (c.op === 'query' && r.org !== internal)
+        if (
+          p.stage !== r.stage ||
+          [
+            'clearConditions',
+            'unconditional',
+            'conditions',
+            'revise',
+            'financeReview',
+            'payment',
+            'review',
+            'requestEvidence',
+            'upload',
+          ].includes(c.op)
+        ) {
+          const existing = await db.find('tasks', 'caseId', r.id)
+          for (const task of existing.filter(
+            (t) =>
+              t.workflowJob &&
+              t.status !== 'Done' &&
+              !jobs.some(([name]) => name === t.workflowJob),
+          ))
+            update('tasks', task, { status: 'Done' })
+          for (const [name, team, , days, operation] of jobs) {
+            const key = r.id + '_job_' + name
+            const prior = existing.find((t) => t.id === key)
+            if (prior?.status !== 'Done' && prior) continue
+            const due =
+              team === 'Conversion' && d.appointment
+                ? d.appointment.slice(0, 10)
+                : planned(now, days)
+            const owner =
+              team === 'Sales'
+                ? r.counsellor || ''
+                : team === teamFor(p.stage)
+                  ? d.handoffOwner || (team === 'Conversion' ? d.owner : '') || ''
+                  : ''
+            make(
+              'tasks',
+              {
+                org: internal,
+                name,
+                team,
+                caseId: r.id,
+                owner,
+                due,
+                status: 'To do',
+                workflowJob: name,
+                operation: operation || '',
+                appointment:
+                  team === 'Conversion' && operation && d.appointment ? d.appointment : '',
+              },
+              key,
+            )
+          }
+        }
+        if (['query', 'requestEvidence'].includes(c.op) && r.org !== internal)
           make(
             'tasks',
             {
@@ -1308,12 +1555,21 @@ export async function command(db, a, c, now, id, approved = false) {
           if (task) update('tasks', task, { status: 'Done' })
         }
         const notification = {
+          outstanding: 'documents',
+          requestEvidence: 'documents',
+          unconditional: 'universityOffer',
+          mockTwo: 'mock',
+          formalBooking: 'interviewBooking',
+          resit: 'interviewBooking',
+          depositReview: 'financeRequest',
+          notProceeding: 'decision',
+          withdrawOffer: 'decision',
           query: 'documents',
           offer: 'offer',
           universityOffer: 'universityOffer',
           revise: 'offer',
           mock: 'mock',
-          pci: 'pci',
+          pci: d.result === 'Passed' ? 'depositReminder' : 'pci',
           payment: 'payment',
           cas: 'cas',
           outcome: 'visa',
@@ -1322,7 +1578,15 @@ export async function command(db, a, c, now, id, approved = false) {
           reject: 'decision',
         }[c.op]
         if (notification) {
-          const detail = [d.document, d.reason, d.appointment, d.timezone, d.conditions, d.result]
+          const detail = [
+            c.op === 'outstanding' ? d.notes : '',
+            d.document,
+            d.reason,
+            d.appointment,
+            d.timezone,
+            d.conditions,
+            d.result,
+          ]
             .filter(Boolean)
             .join(' · ')
           for (const recipient of [
@@ -1353,7 +1617,7 @@ export async function command(db, a, c, now, id, approved = false) {
               })
           }
         }
-        if (autoTasks[c.op] && !p.closed) {
+        if (['upload', 'query'].includes(c.op) && autoTasks[c.op] && !p.closed) {
           const [name, days] = autoTasks[c.op],
             key = r.id + '_' + c.op
           const existing = await db.get('tasks', key)
@@ -1638,6 +1902,43 @@ export async function command(db, a, c, now, id, approved = false) {
           effective: now,
         })
       }
+    } else if (type === 'tasks' && c.op === 'perform') {
+      need(a, 'tasks')
+      must(
+        org === internal &&
+          r.org === internal &&
+          r.operation &&
+          r.workflowJob &&
+          r.status !== 'Done',
+        'Select an active workflow task',
+      )
+      must(
+        !r.owner || r.owner === a.email || has(a, 'assign'),
+        'This task belongs to another officer',
+      )
+      const app = await read('cases', r.caseId)
+      must(
+        input.caseVersion && input.caseVersion === app.updated,
+        'The application changed. Refresh and try again.',
+      )
+      must(
+        currentJobs(app).some(([name, , , , op]) => name === r.workflowJob && op === r.operation),
+        'The application has moved on',
+      )
+      await command(
+        db,
+        a,
+        {
+          type: 'cases',
+          op: r.operation,
+          id: app.id,
+          version: input.caseVersion,
+          data: input.values,
+        },
+        now,
+        id,
+      )
+      return r.id
     } else if (type === 'tasks' && c.op === 'schedule') {
       need(a, 'tasks')
       const owner = await read('members', input.owner)
@@ -1655,6 +1956,11 @@ export async function command(db, a, c, now, id, approved = false) {
     } else if (type === 'tasks') {
       need(a, 'tasks')
       must(['To do', 'In progress', 'Done'].includes(input.status))
+      if (r.workflowJob && r.operation)
+        must(
+          input.status !== 'Done' && r.status !== 'Done',
+          'Complete this step on the linked application',
+        )
       result = update(type, r, { status: input.status })
     } else if (type === 'schedules') {
       need(a, 'scheduleReports')

@@ -43,7 +43,7 @@ function instruction(key, actor) {
   if (key === 'access' && actor.org !== 'hallbridge')
     return 'Create a role for your agency, then invite colleagues to that role in Team members. Your agency’s permissions determine which boxes you can select.'
   if (key === 'cases' && has('offer'))
-    return 'Open the student dashboard and review the decision. At Ready for decision, issue the conditional offer with the signed letter.'
+    return 'Open a submitted application to record the university decision and attach its letter. Conversion can book the mock interviews while Admissions follows up on offer conditions.'
   if (key === 'cases' && has('assess'))
     return 'Open a submitted application. Review evidence in Documents, request a replacement where necessary, then record the assessment decision.'
   if (key === 'cases' && has('intake') && !has('upload'))

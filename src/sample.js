@@ -1,4 +1,4 @@
-import { internal, stages, requiredDocs } from '../functions/lib/catalog.js'
+import { internal, requiredDocs } from '../functions/lib/catalog.js'
 import { types } from '../functions/lib/engine.js'
 export const SAMPLE_KEY = 'hallbridge.sample.v1'
 export const shift = (n) => new Date(Date.now() + n * 86400000).toISOString()
@@ -71,6 +71,22 @@ export function sample() {
       'Veda',
     ],
     last = ['Patel', 'Sharma', 'Mehta', 'Iyer', 'Singh', 'Nair', 'Desai', 'Rao', 'Kapoor']
+  const sampleJourney = [
+    'Submitted',
+    'Assessment',
+    'Ready for decision',
+    'Conditional offer',
+    'Mock PCI 1',
+    'Mock PCI 2',
+    'Formal PCI',
+    'Deposit due',
+    'Financial and TB documents',
+    'CAS issued',
+    'Visa submitted',
+    'Visa granted',
+    'Travel',
+    'Enrolled',
+  ]
   for (let i = 0; i < 72; i++) {
     const course = s.courses[i % courses.length],
       org = [internal, 'north', 'meridian', 'atlas', internal][i % 5],
@@ -79,13 +95,13 @@ export function sample() {
         'Submitted',
         'Conditional offer',
         'Awaiting documents',
-        'Mock PCI',
+        'Mock PCI 1',
         'Visa granted',
         'Enrolled',
         'CAS issued',
-        'Payment',
+        'Financial and TB documents',
         'Ready for decision',
-        'PCI passed',
+        'Deposit due',
         'Draft',
       ][i % 12],
       name = first[i % first.length] + ' ' + last[(i + Math.floor(i / first.length)) % last.length],
@@ -102,6 +118,15 @@ export function sample() {
       level: course.level,
       intake: course.intake,
       stage,
+      ...(sampleJourney.indexOf(stage) >= 3
+        ? {
+            offerType: 'Conditional',
+            conditions: 'Final transcript',
+            conditionsMet: sampleJourney.indexOf(stage) >= 9,
+            tuitionPence: 1200000,
+          }
+        : {}),
+      ...(stage === 'Financial and TB documents' ? { financeStatus: 'Outstanding' } : {}),
       owner: i % 7 === 1 ? '' : s.members[i % 3].email,
       required: course.required,
       docs: Object.fromEntries(
@@ -122,9 +147,23 @@ export function sample() {
       ...(stage === 'Draft' ? {} : { submitted: created }),
       history: [
         { action: 'Application created', at: created, actor: 'Maya Shah' },
-        ...stages
-          .slice(1, Math.max(1, stages.indexOf(stage) + 1))
-          .map((stage) => ({ action: stage, stage, at: since, actor: 'Rohan Mehta' })),
+        ...(stage === 'Awaiting documents'
+          ? ['Submitted', stage]
+          : sampleJourney.slice(0, sampleJourney.indexOf(stage) + 1)
+        ).map((stage) => ({ action: stage, stage, at: since, actor: 'Rohan Mehta' })),
+        ...(sampleJourney.indexOf(stage) >= 8
+          ? [
+              {
+                action: 'Record payment',
+                verification: 'Verified',
+                reference: 'SAMPLE-' + i,
+                currency: 'GBP',
+                amount: '6000',
+                at: since,
+                actor: 'Rohan Mehta',
+              },
+            ]
+          : []),
       ],
       next: 'Review application',
       due: shift((i % 5) - 2).slice(0, 10),

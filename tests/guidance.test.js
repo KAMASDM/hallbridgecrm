@@ -8,6 +8,6 @@ test('application guidance follows evidence, payment, visa and adverse outcome b
   assert.equal(nextStep({ ...draft, stage: 'Payment' }).op, 'payment')
   assert.equal(nextStep({ ...draft, stage: 'CAS issued' }).op, 'visaChecklist')
   assert.equal(nextStep({ ...draft, stage: 'Visa refused' }).op, null)
-  assert.match(afterAction('pci', draft, { result: 'Failed' }), /retest/)
+  assert.match(afterAction('pci', draft, { result: 'Failed' }), /closes this application/)
   assert.match(afterAction('outcome', draft, { result: 'Granted' }), /travel/)
 })

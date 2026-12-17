@@ -1,3 +1,4 @@
+import { checks } from './postApplication.js'
 // Stored document names are stable keys shared by the portal and the callable API.
 const core = [
   'Passport',
@@ -59,7 +60,8 @@ export const visaCircumstances = {
   'Current UK immigration status evidence is required': ['Current UK immigration status evidence'],
 }
 export const visaDocuments = [...new Set(Object.values(visaCircumstances).flat())]
-export const documentTypes = [...admissionsDocuments, ...visaDocuments]
+export const postApplicationDocuments = ['Offer condition documents', 'Pre-CAS financial evidence']
+export const documentTypes = [...admissionsDocuments, ...visaDocuments, ...postApplicationDocuments]
 export function casRequired(level, circumstances = []) {
   return level === 'PG' && circumstances.includes(awaitingAward)
     ? ['UG transcript', 'UG degree certificate']
@@ -86,7 +88,11 @@ export function documentFields(fields, record) {
     'Other evidence',
   )
   return fields.map((f) =>
-    f.key === 'document' && legacy ? { ...f, options: [...documentTypes, 'Other evidence'] } : f,
+    f.key === 'checkpoint'
+      ? { ...f, options: f.options.filter((k) => checks[k].includes(record.stage)) }
+      : f.key === 'document' && legacy
+        ? { ...f, options: [...documentTypes, 'Other evidence'] }
+        : f,
   )
 }
 export const sources = {
@@ -98,6 +104,8 @@ export const sources = {
 }
 
 export const guidance = {
+  'Pre-CAS financial evidence':
+    'Upload the requested 28-day bank statements or education loan letter for Compliance to review.',
   Passport: 'Current passport identity page or accepted travel document.',
   'English language evidence':
     'Provide the test result or qualification accepted for the programme. This can include an eligible school English qualification.',

@@ -1,3 +1,4 @@
+import { hasOffer } from './postApplication.js'
 export const reportNames = [
   'Recruitment funnel',
   'Enrolments by agency',
@@ -53,7 +54,8 @@ export function reporting(
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(a)
   }
-  const count = (l, s) => l.filter((a) => reached(a, s)).length
+  const count = (l, s) =>
+    l.filter((a) => reached(a, s) || (s === 'PCI passed' && reached(a, 'Deposit due'))).length
   const intakeTasks = data.tasks.filter((t) => {
     const r = appById.get(t.caseId)
     return t.status !== 'Done' && (!r ? !dimensions.some((k) => filter[k]) : fits(r))
@@ -79,6 +81,13 @@ export function reporting(
           'Accepted',
           'Offer received',
           'Conditional offer',
+          'Unconditional offer',
+          'Mock PCI 1',
+          'Mock PCI 2',
+          'PCI resit',
+          'Deposit due',
+          'Financial and TB documents',
+          'Not proceeding',
           'Mock PCI',
           'Formal PCI',
           'PCI passed',
@@ -106,7 +115,7 @@ export function reporting(
   } else if (tab === reportNames[2]) {
     const rows = []
     for (const [key, l] of groups)
-      for (const stage of ['Rejected', 'PCI failed', 'Visa refused']) {
+      for (const stage of ['Rejected', 'PCI failed', 'Visa refused', 'Not proceeding']) {
         const reasons = new Map()
         for (const a of l.filter((r) => reached(r, stage))) {
           const e = (a.history || []).find((v) => v.stage === stage)
@@ -165,7 +174,7 @@ export function reporting(
       [...groups].map(([key, l]) => [
         key,
         l.length,
-        count(l, 'Conditional offer'),
+        l.filter(hasOffer).length,
         count(l, 'Enrolled'),
         rate(count(l, 'Enrolled'), l.length),
         ...(partner
@@ -177,8 +186,11 @@ export function reporting(
           ? [
               l.filter((a) => !a.owner && !a.closed).length,
               l.filter((a) => a.due && a.due < now.slice(0, 10) && !a.closed).length,
-              l.filter((a) => ['Rejected', 'PCI failed', 'Visa refused'].some((s) => reached(a, s)))
-                .length,
+              l.filter((a) =>
+                ['Rejected', 'PCI failed', 'Visa refused', 'Not proceeding'].some((s) =>
+                  reached(a, s),
+                ),
+              ).length,
             ]
           : []),
       ]),
@@ -251,7 +263,7 @@ export function reporting(
             .map((c) => [
               ...c.labels,
               c.apps.length,
-              count(c.apps, 'Conditional offer'),
+              c.apps.filter(hasOffer).length,
               count(c.apps, 'Enrolled'),
             ]),
         )

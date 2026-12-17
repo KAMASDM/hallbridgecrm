@@ -1,3 +1,4 @@
+import { hasOffer } from './postApplication.js'
 // Use only decided applications for the selected programme and staff-reviewed entry profile.
 export const reviewBands = [
   'Meets published requirements',
@@ -30,14 +31,7 @@ export function offerEstimate(application, cases, courses, band) {
       row.disposed
     )
       continue
-    const history = row.history || []
-    const offered =
-      row.stage === 'Conditional offer' ||
-      history.some(
-        (e) =>
-          e.action === 'Issue conditional offer' ||
-          ['Conditional offer', 'Offer received'].includes(e.stage),
-      )
+    const offered = hasOffer(row)
     if (offered || row.stage === 'Rejected') {
       decisions++
       if (offered) offers++

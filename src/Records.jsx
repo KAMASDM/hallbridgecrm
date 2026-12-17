@@ -1,3 +1,11 @@
+import {
+  hasOffer,
+  availableDecision,
+  money,
+  paidPence,
+  financeEvidence,
+  teamFor,
+} from '../functions/lib/postApplication.js'
 import { appliedEnquiry } from '../functions/lib/enquiries.js'
 import { Room as ApplicationChatRoom } from './AgencyChat'
 import { chatAdmin } from '../functions/lib/engine.js'
@@ -151,7 +159,7 @@ export function RecordList({ type, initial = '' }) {
           Object.entries(facets).every(([k, v]) => !v || r[k] === v) &&
           (!filter ||
             (filter === 'Stalled' && isStalled(r)) ||
-            (filter === 'Offered' && milestone(r, 'Conditional offer')) ||
+            (filter === 'Offered' && hasOffer(r)) ||
             (filter === 'Unassigned' && !r.owner) ||
             (filter === 'Overdue' &&
               r.status !== 'Done' &&
@@ -625,6 +633,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
       if (
         (op !== 'note' || actor.org === internal) &&
         allowed(a.right) &&
+        availableDecision(r, op) &&
         (!a.from || a.from.includes(r.stage))
       ) {
         const ctrl = data.controls.find((x) => x.operation === op),
@@ -645,6 +654,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
             {
               timezone: 'Asia/Kolkata',
               currency: 'GBP',
+              tuition: r.tuitionPence ? r.tuitionPence / 100 : '',
               visaCircumstances: r.visaCircumstances || [],
             },
             label,
@@ -786,6 +796,40 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
     add(r.status === 'Active' ? 'Archive programme' : 'Activate programme', () =>
       status(r.status === 'Active' ? 'Archived' : 'Active'),
     )
+  if (
+    type === 'tasks' &&
+    r.operation &&
+    r.status !== 'Done' &&
+    (!r.owner || actor.email === r.owner || allowed('assign'))
+  ) {
+    const app = data.cases.find((x) => x.id === r.caseId),
+      action = actions[r.operation]
+    if (
+      app &&
+      action &&
+      allowed(action.right) &&
+      action.from?.includes(app.stage) &&
+      availableDecision(app, r.operation)
+    ) {
+      const fields = documentFields(action.fields, app),
+        control = data.controls.find((c) => c.operation === r.operation)
+      if (control?.evidence === 'Required' && !fields.some((x) => x.key === 'file'))
+        fields.push(f('file', 'Supporting evidence', 'file'))
+      add(action.label, () =>
+        form({
+          title: action.label,
+          kicker: app.name,
+          fields,
+          initial: {
+            timezone: 'Asia/Kolkata',
+            currency: 'GBP',
+            tuition: app.tuitionPence ? app.tuitionPence / 100 : '',
+          },
+          save: (values) => command('tasks', 'perform', { caseVersion: app.updated, values }, r),
+        }),
+      )
+    }
+  }
   if (type === 'tasks')
     add('Assign or reschedule', () =>
       act(
@@ -800,7 +844,10 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
       ),
     )
   if (type === 'tasks')
-    for (const s of ['To do', 'In progress', 'Done'].filter((x) => x !== r.status))
+    for (const s of ['To do', 'In progress', 'Done'].filter(
+      (x) =>
+        x !== r.status && !(r.workflowJob && r.operation && (x === 'Done' || r.status === 'Done')),
+    ))
       add(s, () => status(s))
   if (
     type === 'messages' &&
@@ -990,6 +1037,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                     <small>
                       {suggested.number ? 'Journey step ' + suggested.number : 'Journey outcome'} ·{' '}
                       {r.stage}
+                      {actor.org === internal && !r.closed ? ' · ' + teamFor(r.stage) : ''}
                     </small>
                     <p>{suggested.text}</p>
                     {suggested.op === 'documents' ? (
@@ -1005,6 +1053,43 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                     )}
                   </section>
                 )}
+                {hasOffer(r) && (
+                  <section className="journeypanel">
+                    <h3>Offer and deposit</h3>
+                    <p>
+                      {r.conditions && !r.conditionsMet
+                        ? 'Outstanding conditions · ' + r.conditions
+                        : 'Offer conditions cleared or none recorded'}
+                    </p>
+                    <p>
+                      {r.tuitionPence > 0 && (
+                        <>
+                          Tuition <b>{money(r.tuitionPence)}</b> ·{' '}
+                        </>
+                      )}
+                      Verified payments <b>{money(paidPence(r))}</b>
+                      {r.tuitionPence > 0 && (
+                        <>
+                          {' '}
+                          · Minimum deposit <b>{money(Math.ceil(r.tuitionPence / 2))}</b> · Balance
+                          to minimum{' '}
+                          <b>{money(Math.max(0, Math.ceil(r.tuitionPence / 2) - paidPence(r)))}</b>
+                        </>
+                      )}
+                    </p>
+                    {r.financeStatus && <p>Financial and TB review · {r.financeStatus}</p>}
+                    {Object.entries(r.checkpoints || {}).map(([label, day]) => (
+                      <p key={label}>
+                        {label} · {day}
+                      </p>
+                    ))}
+                  </section>
+                )}
+                {(r.outstandingInfo || []).map((request, i) => (
+                  <p className="notice" key={i}>
+                    {request}
+                  </p>
+                ))}
                 <div className="casebanner">
                   <GraduationIcon />
                   <div>
@@ -1165,6 +1250,15 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
               ['Visa requirements', r.visaRequired || []],
               ['Final qualifications for CAS', r.casRequired || []],
               [
+                'Offer conditions and pre-CAS evidence',
+                hasOffer(r)
+                  ? [
+                      'Offer condition documents',
+                      ...financeEvidence.filter((k) => !r.visaRequired?.includes(k)),
+                    ]
+                  : [],
+              ],
+              [
                 'Additional admissions evidence',
                 admissionsDocuments.filter(
                   (k) => !r.required.includes(k) && !r.casRequired?.includes(k),
@@ -1172,7 +1266,10 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
               ],
               [
                 'Additional visa evidence',
-                visaDocuments.filter((k) => !r.visaRequired?.includes(k)),
+                visaDocuments.filter(
+                  (k) =>
+                    !r.visaRequired?.includes(k) && !(hasOffer(r) && financeEvidence.includes(k)),
+                ),
               ],
               [
                 'Previously recorded evidence',
@@ -1180,6 +1277,9 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                   (k) =>
                     !admissionsDocuments.includes(k) &&
                     !visaDocuments.includes(k) &&
+                    !(
+                      hasOffer(r) && ['Offer condition documents', ...financeEvidence].includes(k)
+                    ) &&
                     !r.required.includes(k),
                 ),
               ],
@@ -1203,7 +1303,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                       <div>
                         <b>{k}</b>
                         <small>
-                          {k === 'Statement of purpose'
+                          {['Statement of purpose', 'Offer condition documents'].includes(k)
                             ? 'Specific to this university application.'
                             : 'Shared across this student’s applications in this workspace.'}
                         </small>
@@ -1263,6 +1363,8 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                   'Upload university offer letter',
                   'Issue conditional offer',
                   'Issue revised offer',
+                  'Issue unconditional offer',
+                  'Upload CAS letter',
                   'Record payment',
                   'Record CAS',
                   'Record visa outcome',

@@ -1,3 +1,4 @@
+import { offerStages, interviewStages, depositStages, checks } from './postApplication.js'
 import { documentTypes, visaCircumstances } from './documents.js'
 export { documentTypes, requiredDocs } from './documents.js'
 export const internal = 'hallbridge'
@@ -130,9 +131,13 @@ export const stages = [
   'Awaiting documents',
   'Ready for decision',
   'Conditional offer',
-  'Mock PCI',
+  'Unconditional offer',
+  'Mock PCI 1',
+  'Mock PCI 2',
   'Formal PCI',
-  'Payment',
+  'PCI resit',
+  'Deposit due',
+  'Financial and TB documents',
   'CAS issued',
   'Visa submitted',
   'Visa granted',
@@ -169,6 +174,18 @@ export const categories = {
     'PCI outcome',
     'Your formal interview outcome has been recorded. Please review the next steps with your adviser.',
   ],
+  interviewBooking: [
+    'Formal PCI appointment',
+    'Please confirm the interview appointment with your adviser.',
+  ],
+  depositReminder: [
+    'University deposit',
+    'Review the tuition deposit and verified payments with your adviser.',
+  ],
+  financeRequest: [
+    'Pre-CAS document review',
+    'Please contact your adviser about financial evidence and the TB certificate decision for your application.',
+  ],
   payment: ['Payment confirmation', 'Your payment record has been updated.'],
   cas: ['CAS available', 'Your Confirmation of Acceptance for Studies is available for review.'],
   visa: ['Visa update', 'There is an update on your visa record.'],
@@ -202,6 +219,9 @@ const emailActions = {
   universityOffer: ['Review my offer with my adviser'],
   mock: ['Confirm my interview availability'],
   pci: ['Discuss my interview outcome'],
+  interviewBooking: ['Confirm my interview'],
+  depositReminder: ['Review my deposit'],
+  financeRequest: ['Arrange secure document submission'],
   payment: ['Ask about my payment record'],
   cas: ['Ask about my CAS'],
   visa: ['Discuss my visa update'],
@@ -270,7 +290,116 @@ export const field = (key, label, type = 'text', options, required = true) => ({
 })
 const f = field,
   choice = (k, l, o) => f(k, l, 'select', o)
+const interview = [
+  f('appointment', 'Interview date and time', 'datetime-local'),
+  f('timezone', 'Time zone'),
+  f('owner', 'Interview owner', 'staff'),
+]
 export const actions = {
+  outstanding: {
+    label: 'Request outstanding information',
+    from: ['Submitted', 'Assessment', 'Awaiting documents', 'Ready for decision'],
+    to: 'Awaiting documents',
+    right: 'assess',
+    fields: [f('notes', 'Information or documents required', 'textarea')],
+  },
+  informationReceived: {
+    label: 'Return to admissions decision',
+    from: ['Awaiting documents'],
+    to: 'Submitted',
+    right: 'assess',
+    fields: [f('notes', 'Information received', 'textarea')],
+  },
+  unconditional: {
+    label: 'Issue unconditional offer',
+    from: [
+      'Submitted',
+      'Assessment',
+      'Ready for decision',
+      'Accepted',
+      ...offerStages,
+      ...interviewStages,
+      ...depositStages,
+    ],
+    right: 'offer',
+    fields: [f('file', 'Unconditional offer letter', 'file'), f('date', 'Letter date', 'date')],
+  },
+  requestEvidence: {
+    label: 'Request post-offer evidence',
+    from: [...offerStages, ...interviewStages, ...depositStages, 'CAS issued'],
+    right: 'assess',
+    fields: [
+      choice('document', 'Document', documentTypes),
+      f('reason', 'What the student needs to provide', 'textarea'),
+    ],
+  },
+  clearConditions: {
+    label: 'Confirm offer conditions met',
+    from: [...offerStages, ...interviewStages, ...depositStages],
+    right: 'offer',
+    fields: [f('notes', 'Evidence and clearance notes', 'textarea')],
+  },
+  withdrawOffer: {
+    label: 'Withdraw conditional offer',
+    from: ['Conditional offer'],
+    to: 'Rejected',
+    right: 'offer',
+    fields: [f('reason', 'Withdrawal reason', 'textarea')],
+  },
+  mockTwo: {
+    label: 'Complete Mock PCI 1 and book Mock PCI 2',
+    from: ['Mock PCI 1', 'Mock PCI'],
+    to: 'Mock PCI 2',
+    right: 'progress',
+    fields: [f('feedback', 'Mock PCI 1 feedback', 'textarea'), ...interview],
+  },
+  formalBooking: {
+    label: 'Complete Mock PCI 2 and book formal PCI',
+    from: ['Mock PCI 2'],
+    to: 'Formal PCI',
+    right: 'progress',
+    fields: [f('feedback', 'Mock PCI 2 feedback', 'textarea'), ...interview],
+  },
+  resit: {
+    label: 'Book PCI resit',
+    from: ['Formal PCI'],
+    to: 'PCI resit',
+    right: 'progress',
+    fields: [f('reason', 'Resit reason', 'textarea'), ...interview],
+  },
+  depositReview: {
+    label: 'Confirm 50% deposit received',
+    from: ['PCI passed', 'Deposit due', 'Payment'],
+    to: 'Financial and TB documents',
+    right: 'progress',
+    fields: [f('tuition', 'Confirmed tuition fee (GBP)', 'number')],
+  },
+  financeReview: {
+    label: 'Review financial and TB documents',
+    from: ['Financial and TB documents'],
+    right: 'progress',
+    fields: [
+      choice('status', 'Compliance decision', ['Outstanding', 'Not met yet', 'Requirements met']),
+      f('notes', 'Finance and TB review notes', 'textarea'),
+    ],
+  },
+  notProceeding: {
+    label: 'Not proceeding to visa',
+    from: ['CAS issued'],
+    to: 'Not proceeding',
+    right: 'progress',
+    fields: [f('reason', 'Reason for not proceeding', 'textarea')],
+  },
+  checkpoint: {
+    label: 'Record student milestone',
+    from: [...new Set(Object.values(checks).flat())],
+    right: 'progress',
+    fields: [
+      choice('checkpoint', 'Student milestone', Object.keys(checks)),
+      f('date', 'Completion date', 'date'),
+    ],
+  },
+
   submit: {
     label: 'Submit application',
     from: ['Draft'],
@@ -320,7 +449,7 @@ export const actions = {
   },
   reject: {
     label: 'Reject application',
-    from: ['Submitted', 'Assessment', 'Ready for decision'],
+    from: ['Submitted', 'Awaiting documents', 'Assessment', 'Ready for decision'],
     to: 'Rejected',
     right: 'assess',
     fields: [f('reason', 'Decision reason', 'textarea'), f('date', 'Decision date', 'date')],
@@ -338,7 +467,7 @@ export const actions = {
   },
   offer: {
     label: 'Issue conditional offer',
-    from: ['Ready for decision', 'Conditional offer'],
+    from: ['Submitted', 'Assessment', 'Accepted', 'Ready for decision', 'Conditional offer'],
     to: 'Conditional offer',
     right: 'offer',
     fields: [
@@ -349,9 +478,9 @@ export const actions = {
     ],
   },
   mock: {
-    label: 'Schedule mock PCI',
-    from: ['Offer received', 'Conditional offer', 'Mock PCI', 'Retest approved'],
-    to: 'Mock PCI',
+    label: 'Book Mock PCI 1',
+    from: offerStages,
+    to: 'Mock PCI 1',
     right: 'progress',
     fields: [
       f('appointment', 'Appointment', 'datetime-local'),
@@ -362,14 +491,7 @@ export const actions = {
   conditions: {
     label: 'Update offer conditions',
     right: 'offer',
-    from: [
-      'Offer received',
-      'Conditional offer',
-      'Mock PCI',
-      'Formal PCI',
-      'PCI passed',
-      'Payment',
-    ],
+    from: [...offerStages, ...interviewStages, ...depositStages],
     fields: [f('conditions', 'Remaining conditions or confirmation', 'textarea')],
   },
   feedback: {
@@ -384,7 +506,7 @@ export const actions = {
   },
   pci: {
     label: 'Record formal PCI',
-    from: ['Mock PCI', 'Formal PCI', 'Retest approved'],
+    from: ['Formal PCI', 'PCI resit', 'Retest approved'],
     right: 'progress',
     fields: [
       choice('result', 'Formal PCI result', ['Pending', 'Passed', 'Failed']),
@@ -401,8 +523,15 @@ export const actions = {
   },
   payment: {
     label: 'Record payment',
-    from: ['PCI passed', 'Payment'],
-    to: 'Payment',
+    from: [
+      ...offerStages,
+      ...interviewStages,
+      ...depositStages,
+      'CAS issued',
+      'Visa submitted',
+      'Visa granted',
+      'Travel',
+    ],
     right: 'progress',
     fields: [
       f('amount', 'Amount', 'number'),
@@ -413,21 +542,34 @@ export const actions = {
       f('file', 'Payment receipt', 'file'),
     ],
   },
+  casLetter: {
+    label: 'Upload CAS letter',
+    from: depositStages,
+    right: 'progress',
+    fields: [
+      f('reference', 'CAS reference'),
+      f('date', 'Letter date', 'date'),
+      f('file', 'CAS letter', 'file'),
+    ],
+  },
   cas: {
     label: 'Record CAS',
-    from: ['Payment'],
+    from: ['Financial and TB documents'],
     to: 'CAS issued',
     right: 'progress',
     fields: [
       f('reference', 'CAS reference'),
       f('date', 'Issue date', 'date'),
-      f('file', 'CAS document', 'file'),
+      f('file', 'CAS letter (optional if already saved under this reference)', 'file', null, false),
     ],
   },
   visaChecklist: {
     label: 'Set visa document requirements',
     right: 'progress',
     from: [
+      ...offerStages,
+      ...interviewStages,
+      ...depositStages,
       'Offer received',
       'Conditional offer',
       'Mock PCI',
@@ -481,7 +623,7 @@ export const actions = {
   },
   enrol: {
     label: 'Record enrolment',
-    from: ['Visa granted', 'Travel', 'Deferred'],
+    from: ['Travel', 'Deferred'],
     right: 'progress',
     fields: [
       choice('result', 'Enrolment status', ['Expected', 'Enrolled', 'Deferred', 'Did not enrol']),
@@ -521,7 +663,7 @@ export const actions = {
 }
 actions.revise = {
   label: 'Issue revised offer',
-  from: stages.slice(5).concat(['PCI passed', 'PCI failed', 'Retest approved']),
+  from: [...offerStages, ...interviewStages, ...depositStages],
   right: 'offer',
   fields: actions.offer.fields,
 }

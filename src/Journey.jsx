@@ -1,3 +1,4 @@
+import { availableDecision } from '../functions/lib/postApplication.js'
 import { afterAction } from './nextStep'
 import React, { useState } from 'react'
 import { actions, stages, field } from '../functions/lib/catalog'
@@ -23,8 +24,9 @@ export function JourneyBoard({ rows }) {
       ([op, a]) =>
         !r.disposed &&
         allowed(a.right) &&
+        availableDecision(r, op) &&
         a.from?.includes(r.stage) &&
-        (a.to || ['pci', 'outcome', 'enrol'].includes(op)),
+        (a.to || ['pci', 'outcome', 'enrol', 'unconditional'].includes(op)),
     )
   }
   function move(r, op) {
@@ -41,7 +43,11 @@ export function JourneyBoard({ rows }) {
           : afterAction(op, r, v),
       kicker: r.name,
       fields: transitionFields(fields, actor.org === 'hallbridge', allowed('assign')),
-      initial: { timezone: 'Asia/Kolkata', currency: 'GBP' },
+      initial: {
+        timezone: 'Asia/Kolkata',
+        currency: 'GBP',
+        tuition: r.tuitionPence ? r.tuitionPence / 100 : '',
+      },
       submit: control?.secondReview === 'Required' ? 'Request approval' : action.label,
       save: (d) => command('cases', op, d, r),
     })

@@ -1,3 +1,4 @@
+import { paidPence, financeEvidenceMet } from '../functions/lib/postApplication.js'
 import { actions } from '../functions/lib/catalog.js'
 
 // Ordered milestones are shared by the dashboard and the action drawer.
@@ -24,17 +25,31 @@ const milestones = [
     'Upload the offer letter received for this university application.',
   ],
   [
-    ['Conditional offer', 'Offer received', 'Retest approved'],
+    ['Conditional offer', 'Unconditional offer', 'Offer received'],
     'mock',
-    'Arrange a mock interview and confirm the appointment with the student.',
+    'Book Mock PCI 1 with the student and assign the interview owner.',
   ],
   [
-    ['Mock PCI', 'Formal PCI'],
-    'pci',
-    'Record the formal PCI decision separately from mock feedback.',
+    ['Mock PCI', 'Mock PCI 1'],
+    'mockTwo',
+    'Record feedback from the first mock and book Mock PCI 2.',
   ],
-  [['PCI passed'], 'payment', 'Record the payment details and attach the receipt.'],
-  [['Payment'], 'cas', 'Verify payment and final qualification evidence before issuing CAS.'],
+  [['Mock PCI 2'], 'formalBooking', 'Record feedback from the second mock and book formal PCI.'],
+  [
+    ['Formal PCI', 'PCI resit', 'Retest approved'],
+    'pci',
+    'Record the interview decision. A resit can be booked from formal PCI.',
+  ],
+  [
+    ['PCI passed', 'Deposit due', 'Payment'],
+    'depositReview',
+    'Confirm the tuition fee and verify receipts covering at least half of it.',
+  ],
+  [
+    ['Financial and TB documents'],
+    'financeReview',
+    'Review financial evidence and record whether the TB requirement is satisfied.',
+  ],
   [['CAS issued'], 'visa', 'Confirm the visa evidence and record the GWF reference on submission.'],
   [['Visa submitted'], 'outcome', 'Record the visa decision and any supporting evidence.'],
   [['Visa granted'], 'travel', 'Confirm the planned and actual travel dates.'],
@@ -45,6 +60,7 @@ const special = {
     'retest',
     'Review the failed attempt. An authorised assessor can approve a retest.',
   ],
+  'Not proceeding': [null, 'Review the reason recorded after CAS in History.'],
   Rejected: [null, 'Review the recorded decision and correspondence in History.'],
   'Visa refused': [null, 'Review the refusal reason and evidence in History.'],
   'Visa withdrawn': [null, 'Review the withdrawal in History.'],
@@ -84,17 +100,46 @@ export function nextStep(r) {
         ' the remaining evidence: ' +
         pending.join(', '),
     }
-  if (
-    r.stage === 'Payment' &&
-    r.history?.filter((e) => e.action === 'Record payment').at(-1)?.verification !== 'Verified'
-  )
-    return { ...step, op: 'payment', text: 'Record a verified payment receipt before issuing CAS.' }
-  if (r.stage === 'Payment' && r.casRequired?.some((k) => files[k]?.status !== 'Accepted'))
+  if (r.finalPciFailure)
+    return { ...step, op: null, text: 'Review the final PCI decision in History.' }
+  if (r.stage === 'Awaiting documents' && r.outstandingInfo?.length)
     return {
       ...step,
-      op: 'documents',
-      text: 'Review and accept the final qualification evidence before issuing CAS.',
+      op: 'informationReceived',
+      text: 'Review the requested information and return the file to Admissions when it arrives.',
     }
+  if (
+    ['PCI passed', 'Deposit due', 'Payment'].includes(r.stage) &&
+    (!paidPence(r) || (r.tuitionPence && paidPence(r) < Math.ceil(r.tuitionPence / 2)))
+  )
+    return {
+      ...step,
+      op: 'payment',
+      text: 'Record verified payments until they cover 50% of tuition.',
+    }
+  if (r.stage === 'Financial and TB documents') {
+    if (!financeEvidenceMet(r))
+      return {
+        ...step,
+        op: 'documents',
+        text: 'Upload and review the financial evidence and complete the TB certificate decision.',
+      }
+    if (r.financeStatus === 'Requirements met') {
+      if (r.conditions && !r.conditionsMet)
+        return {
+          ...step,
+          op: 'clearConditions',
+          text: 'Clear the outstanding offer conditions before issuing CAS.',
+        }
+      if (r.casRequired?.some((k) => files[k]?.status !== 'Accepted'))
+        return {
+          ...step,
+          op: 'documents',
+          text: 'Accept final qualification evidence before issuing CAS.',
+        }
+      return { ...step, op: 'cas', text: 'Record the CAS reference and university letter.' }
+    }
+  }
   if (r.stage === 'CAS issued' && !r.visaRequired)
     return {
       ...step,
@@ -116,9 +161,24 @@ export function afterAction(op, record, values) {
   let stage = actions[op]?.to || record.stage
   if (op === 'pci')
     stage =
-      values.result && values.result !== 'Pending'
-        ? 'PCI ' + values.result.toLowerCase()
-        : 'Formal PCI'
+      values.result === 'Passed'
+        ? 'Deposit due'
+        : values.result === 'Failed'
+          ? 'PCI failed'
+          : record.stage
+  if (op === 'pci' && values.result === 'Failed')
+    return 'The unsuccessful PCI decision closes this application.'
+  if (op === 'universityOffer')
+    stage = values.conditions ? 'Conditional offer' : 'Unconditional offer'
+  if (
+    op === 'unconditional' &&
+    ['Submitted', 'Assessment', 'Ready for decision', 'Accepted', 'Conditional offer'].includes(
+      record.stage,
+    )
+  )
+    stage = 'Unconditional offer'
+  if (op === 'financeReview' && values.status === 'Requirements met')
+    return 'Check offer conditions and final qualifications before issuing CAS.'
   if (op === 'outcome' && values.result) stage = 'Visa ' + values.result.toLowerCase()
   if (op === 'enrol' && values.result && values.result !== 'Expected') stage = values.result
   if (op === 'payment' && values.verification !== 'Verified')

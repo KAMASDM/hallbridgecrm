@@ -7,6 +7,12 @@ export const sla = {
   'Awaiting documents': 7,
   'Ready for decision': 3,
   'Conditional offer': 14,
+  'Unconditional offer': 5,
+  'Mock PCI 1': 7,
+  'Mock PCI 2': 7,
+  'PCI resit': 10,
+  'Deposit due': 10,
+  'Financial and TB documents': 10,
   'Mock PCI': 7,
   'Formal PCI': 7,
   'PCI passed': 7,
@@ -95,6 +101,7 @@ export function projectRow(a, t, row) {
         ([
           'Upload university offer letter',
           'Issue conditional offer',
+          'Issue unconditional offer',
           'Issue revised offer',
         ].includes(entry.action)
           ? readOffers
