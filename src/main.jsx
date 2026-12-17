@@ -31,7 +31,7 @@ import {
 } from 'lucide-react'
 import '@fontsource-variable/dm-sans'
 import './style.css'
-import { auth, load, run, demoMode, demoUser, mode } from './service'
+import { auth, load, run, resetPractice, demoMode, demoUser, mode } from './service'
 import { baseRoles, internal, field } from '../functions/lib/catalog'
 import { appliedEnquiry } from '../functions/lib/enquiries.js'
 import { forms, hrTypes, titles } from '../functions/lib/forms'
@@ -742,11 +742,47 @@ function App() {
                       >
                         {samplePeople.map((person) => (
                           <option key={person.id} value={person.id}>
-                            {baseRoles.find((r) => r[0] === person.roleId)?.[1]}
+                            {baseRoles.find((r) => r[0] === person.roleId)?.[1]} · {person.name}
                           </option>
                         ))}
                       </select>
                     </label>
+                    {demoUser() === samplePeople[0].email && (
+                      <section>
+                        <h4>Client testing</h4>
+                        <p>
+                          This browser has its own practice records. Course intakes, agency
+                          accounts, roles and settings are kept when you clear or restore practice
+                          records.
+                        </p>
+                        {[true, false].map((restore) => (
+                          <button
+                            key={String(restore)}
+                            className="secondary"
+                            onClick={async () => {
+                              const action = restore
+                                ? 'Restore practice scenarios'
+                                : 'Clear practice records'
+                              if (
+                                !window.confirm(
+                                  action +
+                                    '? This replaces student, chat, HR and activity records in this browser.',
+                                )
+                              )
+                                return
+                              try {
+                                await resetPractice(restore)
+                                location.reload()
+                              } catch (err) {
+                                N(err.message)
+                              }
+                            }}
+                          >
+                            {restore ? 'Restore practice scenarios' : 'Clear practice records'}
+                          </button>
+                        ))}
+                      </section>
+                    )}
                     <button className="primary" onClick={() => mode(false)}>
                       Open live sign-in
                       <ArrowUpRight size={15} />

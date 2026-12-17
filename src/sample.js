@@ -1,5 +1,6 @@
 import { internal, requiredDocs } from '../functions/lib/catalog.js'
 import { types } from '../functions/lib/engine.js'
+import { populateScenarios, stageOrder } from './sampleScenarios.js'
 export const SAMPLE_KEY = 'hallbridge.sample.v1'
 export const shift = (n) => new Date(Date.now() + n * 86400000).toISOString()
 export const adminEmail = 'maya@example.test'
@@ -11,6 +12,7 @@ export const samplePeople = [
   ['Neha Jain', 'neha@example.test', 'officer', internal],
   ['Arjun Sethi', 'arjun@example.test', 'lead', internal],
   ['Isha Shah', 'isha@example.test', 'people', internal],
+  ['Lee Roy', 'lee@example.test', 'partner', 'meridian'],
   ['Dev Patel', 'dev@example.test', 'agent', 'north'],
 ].map(([name, email, roleId, org]) => ({ id: email, name, email, roleId, org, status: 'Active' }))
 export function sample() {
@@ -71,42 +73,11 @@ export function sample() {
       'Veda',
     ],
     last = ['Patel', 'Sharma', 'Mehta', 'Iyer', 'Singh', 'Nair', 'Desai', 'Rao', 'Kapoor']
-  const sampleJourney = [
-    'Submitted',
-    'Assessment',
-    'Ready for decision',
-    'Conditional offer',
-    'Mock PCI 1',
-    'Mock PCI 2',
-    'Formal PCI',
-    'Deposit due',
-    'Financial and TB documents',
-    'CAS issued',
-    'Visa submitted',
-    'Visa granted',
-    'Travel',
-    'Enrolled',
-  ]
   for (let i = 0; i < 72; i++) {
     const course = s.courses[i % courses.length],
       org = [internal, 'north', 'meridian', 'atlas', internal][i % 5],
-      stage = [
-        'Assessment',
-        'Submitted',
-        'Conditional offer',
-        'Awaiting documents',
-        'Mock PCI 1',
-        'Visa granted',
-        'Enrolled',
-        'CAS issued',
-        'Financial and TB documents',
-        'Ready for decision',
-        'Deposit due',
-        'Draft',
-      ][i % 12],
+      stage = stageOrder[i % stageOrder.length],
       name = first[i % first.length] + ' ' + last[(i + Math.floor(i / first.length)) % last.length],
-      since = shift(-Math.floor(i / 6)),
-      created = shift(-((i * 11) % 147)),
       ref = 'HB-' + (27090 - i)
     add('cases', ref, {
       org,
@@ -118,15 +89,6 @@ export function sample() {
       level: course.level,
       intake: course.intake,
       stage,
-      ...(sampleJourney.indexOf(stage) >= 3
-        ? {
-            offerType: 'Conditional',
-            conditions: 'Final transcript',
-            conditionsMet: sampleJourney.indexOf(stage) >= 9,
-            tuitionPence: 1200000,
-          }
-        : {}),
-      ...(stage === 'Financial and TB documents' ? { financeStatus: 'Outstanding' } : {}),
       owner: i % 7 === 1 ? '' : s.members[i % 3].email,
       required: course.required,
       docs: Object.fromEntries(
@@ -141,31 +103,6 @@ export function sample() {
       preference: 'Email and WhatsApp',
       state: ['Maharashtra', 'Gujarat', 'Karnataka'][i % 3],
       city: ['Mumbai', 'Ahmedabad', 'Bengaluru'][i % 3],
-      created,
-      updated: since,
-      stageSince: since,
-      ...(stage === 'Draft' ? {} : { submitted: created }),
-      history: [
-        { action: 'Application created', at: created, actor: 'Maya Shah' },
-        ...(stage === 'Awaiting documents'
-          ? ['Submitted', stage]
-          : sampleJourney.slice(0, sampleJourney.indexOf(stage) + 1)
-        ).map((stage) => ({ action: stage, stage, at: since, actor: 'Rohan Mehta' })),
-        ...(sampleJourney.indexOf(stage) >= 8
-          ? [
-              {
-                action: 'Record payment',
-                verification: 'Verified',
-                reference: 'SAMPLE-' + i,
-                currency: 'GBP',
-                amount: '6000',
-                at: since,
-                actor: 'Rohan Mehta',
-              },
-            ]
-          : []),
-      ],
-      next: 'Review application',
       due: shift((i % 5) - 2).slice(0, 10),
     })
   }
@@ -220,5 +157,6 @@ export function sample() {
     status: 'Applied',
     next: 'Choose university programmes',
   })
+  populateScenarios(s, add, shift)
   return s
 }

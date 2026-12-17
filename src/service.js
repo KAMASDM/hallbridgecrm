@@ -14,6 +14,7 @@ import {
 } from '../functions/lib/engine.js'
 import { projectRow } from '../functions/lib/operations.js'
 import { sample, samplePeople, SAMPLE_KEY, adminEmail } from './sample'
+import { fixtureBlob, retainedTables } from './sampleScenarios.js'
 const env = import.meta.env
 const app = initializeApp(
   env.VITE_EMULATORS === 'true'
@@ -180,15 +181,60 @@ export async function upload(file, purpose = '') {
   stagedFiles.set(file, { uid, stored, expires: Date.now() + 60 * 60 * 1000 })
   return stored
 }
+async function practiceFile(file) {
+  const fixture = fixtureBlob(file)
+  if (fixture) return fixture
+  const db = await localFiles()
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction('files').objectStore('files').get(file.path)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+  } finally {
+    db.close()
+  }
+}
+export async function resetPractice(restore) {
+  if (!demoMode() || demoUser() !== adminEmail)
+    throw Error('Select the sample administrator first.')
+  return navigator.locks.request(SAMPLE_KEY, async () => {
+    const { data } = sampleDb()
+    const fresh = restore ? sample() : Object.fromEntries(types.map((t) => [t, []]))
+    for (const type of retainedTables) {
+      const existing = new Set(data[type].map((r) => r.id))
+      fresh[type] = [...data[type], ...fresh[type].filter((r) => !existing.has(r.id))]
+    }
+    const keep = new Set()
+    const serialized = JSON.stringify(fresh, (key, value) => {
+      if (key === 'path') keep.add(value)
+      return value
+    })
+    localStorage.setItem(SAMPLE_KEY, serialized)
+    const db = await localFiles()
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('files', 'readwrite')
+        const cursor = tx.objectStore('files').openCursor()
+        cursor.onsuccess = () => {
+          const row = cursor.result
+          if (row) {
+            if (!keep.has(row.key)) row.delete()
+            row.continue()
+          }
+        }
+        tx.oncomplete = resolve
+        tx.onabort = () => reject(tx.error)
+      })
+    } finally {
+      db.close()
+    }
+  })
+}
 export async function download(type, id, file) {
   let url
   if (demoMode()) {
-    const db = await localFiles(),
-      blob = await new Promise((res, rej) => {
-        const q = db.transaction('files').objectStore('files').get(file.path)
-        q.onsuccess = () => res(q.result)
-        q.onerror = rej
-      })
+    const blob = await practiceFile(file)
     if (!blob) throw Error('File is unavailable')
     url = URL.createObjectURL(blob)
   } else url = (await call({ op: 'download', type, id, path: file.path })).url
@@ -260,11 +306,7 @@ export async function chatBlob(message) {
   const ctx = await chatContext(db, actor, row.org, row.caseId)
   const file = ctx.app ? ctx.files.get(row.source)?.file : row.file
   if (!file) throw Error('Attachment unavailable')
-  const files = await localFiles()
-  return new Promise((resolve, reject) => {
-    const request = files.transaction('files').objectStore('files').get(file.path)
-    request.onsuccess = () =>
-      request.result ? resolve(request.result) : reject(Error('File unavailable'))
-    request.onerror = () => reject(request.error)
-  })
+  const blob = await practiceFile(file)
+  if (!blob) throw Error('File unavailable')
+  return blob
 }

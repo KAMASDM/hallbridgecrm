@@ -425,3 +425,80 @@ assert.ok(registration.caseIds.every((key) => stored.refs.includes('hb_cases/' +
 console.log(
   'Registered two university applications atomically and verified both reference one storage object.',
 )
+const advance = (op, data) => leadCommand('cases', op, data, registeredCase)
+const application = async () => (await fs.doc('hb_cases/' + registeredCase).get()).data()
+for (const document of (await application()).required) await advance('upload', { document, file: sharedFile })
+await advance('submit', {})
+const day = stamp.slice(0, 10),
+  appointment = { appointment: day + 'T10:00', timezone: 'Asia/Kolkata', owner: 'staff@example.test' }
+await advance('offer', {
+  conditions: 'Transcript',
+  recipients: 'sample@example.test',
+  file: sharedFile,
+  date: day,
+})
+await advance('mock', appointment)
+const task = (await fs.collection('hb_tasks').where('caseId', '==', registeredCase).get()).docs
+  .map((d) => d.data())
+  .find((t) => t.operation === 'mockTwo')
+await leadCommand(
+  'tasks',
+  'perform',
+  { caseVersion: (await application()).updated, values: { ...appointment, feedback: 'First mock complete' } },
+  task.id,
+)
+await advance('formalBooking', { ...appointment, feedback: 'Second mock complete' })
+await advance('pci', { date: day, result: 'Passed', notes: 'Passed' })
+for (const [reference, amount] of [
+  ['A', 600],
+  ['B', 400],
+])
+  await advance('payment', {
+    reference,
+    amount,
+    currency: 'GBP',
+    date: day,
+    verification: 'Verified',
+    file: sharedFile,
+  })
+await advance('depositReview', { tuition: 2000 })
+assert.equal((await application()).docs['Pre-CAS financial evidence'].status, 'Requested')
+await advance('casLetter', { reference: 'TEST-CAS', date: day, file: sharedFile })
+await advance('upload', { document: 'Pre-CAS financial evidence', file: sharedFile })
+await advance('review', {
+  document: 'Pre-CAS financial evidence',
+  status: 'Accepted',
+  reason: 'Reviewed',
+})
+await advance('review', {
+  document: 'Approved-clinic TB certificate',
+  status: 'Not applicable',
+  reason: 'Checklist reviewed',
+})
+await advance('financeReview', { status: 'Requirements met', notes: 'Checked' })
+await advance('clearConditions', { notes: 'Satisfied' })
+await advance('cas', { reference: 'TEST-CAS', date: day })
+
+await advance('visaChecklist', {
+  visaCircumstances: [],
+  confirmation: 'Checked against the individual UKVI checklist',
+})
+for (const document of ['Passport', ...(await application()).visaRequired]) {
+  await advance('upload', { document, file: sharedFile })
+  await advance('review', { document, status: 'Accepted', reason: 'Reviewed sample visa evidence' })
+}
+await advance('visa', { reference: 'TEST-GWF', date: day })
+await advance('outcome', {
+  result: 'Granted',
+  date: day,
+  reason: 'Practice visa outcome',
+  file: sharedFile,
+})
+await advance('travel', { planned: day, actual: day })
+await advance('enrol', { result: 'Deferred', date: day, source: 'Practice registrar' })
+await advance('enrol', { result: 'Enrolled', date: day, source: 'Practice registrar', file: sharedFile })
+assert.equal((await application()).stage, 'Enrolled')
+assert.ok((await application()).closed)
+console.log(
+  'Passed production-handler journey through both mocks, formal PCI, deposit, financial review, CAS, visa, arrival, deferral and enrolment.',
+)

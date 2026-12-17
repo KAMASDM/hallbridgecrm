@@ -118,6 +118,10 @@ try {
     0,
   )
   await form.getByRole('button', { name: 'Process a ready enquiry' }).click()
+  const ready = form.getByLabel('Ready enquiry')
+  await ready.selectOption(
+    await ready.getByRole('option', { name: /Mobile Enquiry/ }).getAttribute('value'),
+  )
   await form.getByRole('button', { name: 'Mark as Applied and continue' }).click()
   await form.getByLabel('Applied enquiry').waitFor()
   assert.match(

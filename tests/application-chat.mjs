@@ -11,6 +11,12 @@ try {
   const selector = page.locator('.chatcontext select')
   await selector.selectOption({ index: 1 })
   const caseId = await selector.inputValue()
+  const initialVersions = await page.evaluate(
+    (id) =>
+      JSON.parse(localStorage.getItem('hallbridge.sample.v1')).cases.find((c) => c.id === id).docs
+        .Passport.versions.length,
+    caseId,
+  )
   await page.getByRole('button', { name: 'Application forms' }).click()
   await page.getByRole('combobox', { name: 'Application form', exact: true }).selectOption('upload')
   await page.getByRole('button', { name: 'Post form for a colleague' }).click()
@@ -26,7 +32,14 @@ try {
   const feed = page.locator('.chatfeed')
   await feed.getByRole('button', { name: 'sample-passport.txt' }).waitFor()
   await page.getByRole('button', { name: 'Share existing document' }).click()
-  await page.getByLabel('Document version').selectOption({ index: 1 })
+  const versions = page.getByLabel('Document version')
+  const uploaded = await versions
+    .locator('option')
+    .evaluateAll(
+      (options) => options.find((o) => o.textContent.includes('sample-passport.txt'))?.value,
+    )
+  assert.ok(uploaded)
+  await versions.selectOption(uploaded)
   await page.getByRole('button', { name: 'Share version' }).click()
   const shared = feed
     .locator('article')
@@ -52,7 +65,7 @@ try {
         .Passport.versions.length,
     caseId,
   )
-  assert.equal(count, 1)
+  assert.equal(count, initialVersions + 1)
   await selector.selectOption('')
   assert.equal(await page.locator('.chatpins').count(), 0)
   await page.goto(
