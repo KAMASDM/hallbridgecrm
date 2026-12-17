@@ -154,20 +154,21 @@ function App() {
       const items = [...node.querySelectorAll('button:not(:disabled)')].filter(
         (el) => el.getClientRects().length,
       )
-      const first = items[0],
-        last = items.at(-1)
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault()
-        first.focus()
-      }
+      if (!items.length) return
+      e.preventDefault()
+      const current = items.indexOf(document.activeElement)
+      const next =
+        current < 0
+          ? e.shiftKey
+            ? items.length - 1
+            : 0
+          : (current + (e.shiftKey ? -1 : 1) + items.length) % items.length
+      items[next].focus()
     }
-    node.addEventListener('keydown', keys)
+    document.addEventListener('keydown', keys)
     wide.addEventListener('change', onResize)
     return () => {
-      node.removeEventListener('keydown', keys)
+      document.removeEventListener('keydown', keys)
       wide.removeEventListener('change', onResize)
       document.body.style.overflow = before
       if (!wide.matches && !document.querySelector('dialog[open]')) opener?.focus()
