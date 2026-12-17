@@ -6,7 +6,8 @@ import { defineSecret } from 'firebase-functions/params'
 import { createHash } from 'node:crypto'
 import { getAuth } from 'firebase-admin/auth'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
-import { renderMessage, renderVerificationEmail } from './lib/catalog.js'
+import { identity, visible } from './lib/engine.js'
+import { renderTaskReminder, renderVerificationEmail } from './lib/catalog.js'
 const password = defineSecret('CRM_SMTP_PASSWORD'),
   mailbox = 'connect@hallbridgecrm.com'
 const coll = (t) => getFirestore().collection('hb_' + t)
@@ -109,6 +110,31 @@ export const sendQueuedEmail = onSchedule(
       await Promise.all(batch.docs.slice(i, i + 3).map(deliver))
   },
 )
+async function reminderContent(tx, task, member) {
+  const get = async (type, id) =>
+    typeof id === 'string' && id && !id.includes('/')
+      ? (await tx.get(coll(type).doc(id))).data()
+      : null
+  const type = task.caseId ? 'cases' : 'leads'
+  let record = await get(type, task.caseId || task.leadId)
+  if (record && !record.disposed && (member.org === 'hallbridge' || member.org === record.org)) {
+    let actor
+    try {
+      actor = await identity({ get }, member.email)
+    } catch (error) {
+      if (
+        ![
+          'Invalid role assignment',
+          'Agency access is suspended.',
+          'Your account needs an active workspace invitation.',
+        ].includes(error.message)
+      )
+        throw error
+    }
+    if (!actor || !visible(actor, type, record)) record = null
+  } else record = null
+  return renderTaskReminder(member.name || member.email, task, record)
+}
 async function deliver(after) {
   const message = await getFirestore().runTransaction(async (tx) => {
     const m = (await tx.get(after.ref)).data()
@@ -123,6 +149,7 @@ async function deliver(after) {
       typeof id === 'string' && id && !id.includes('/')
         ? (await tx.get(coll(t).doc(id))).data()
         : null
+    let content
     let ok = address(m.destination)
     if (m.taskId && m.category === 'reminder') {
       const t = await get('tasks', m.taskId),
@@ -140,6 +167,7 @@ async function deliver(after) {
         const app = await get('cases', t.caseId)
         if (app?.owner && app.owner !== m.destination) ok = false
       }
+      if (ok) content = await reminderContent(tx, t, member)
     } else if (m.category === 'invitation' && !m.recipientType)
       ok = ok && (await get('members', m.destination))?.status === 'Active'
     else if (['cases', 'leads', 'agencies'].includes(m.recipientType)) {
@@ -153,12 +181,13 @@ async function deliver(after) {
         (m.recipientType !== 'agencies' || p.status === 'Active')
     }
     tx.update(after.ref, {
+      ...content,
       status: ok ? 'Sending' : 'Suppressed',
       smtpPending: FieldValue.delete(),
       ...(ok ? { smtpStartedAt: new Date() } : {}),
       updated: new Date().toISOString(),
     })
-    return ok ? m : null
+    return ok ? { ...m, ...content } : null
   })
   if (!message) return
   const smtp = transport()
@@ -254,13 +283,8 @@ export const dailyTaskReminders = onSchedule(
           smtpPending: true,
           taskId: doc.id,
           taskOwner: t.owner || '',
-          reference: t.caseId || doc.id,
-          ...renderMessage(
-            'reminder',
-            member.data().name,
-            t.caseId || doc.id,
-            t.name + ' · Due ' + t.due,
-          ),
+          reference: t.caseId || t.leadId || doc.id,
+          ...(await reminderContent(tx, t, member.data())),
           actor: 'Task reminders',
           created: now,
           updated: now,

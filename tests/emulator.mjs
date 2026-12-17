@@ -327,11 +327,50 @@ await dueRef.set({
   updated: stamp,
   status: 'To do',
 })
+for (const [suffix, link] of [
+  ['application', { caseId: id }],
+  ['enquiry', { leadId: 'qa-reminder-enquiry' }],
+  ['missing', { caseId: 'qa-missing-application' }],
+]) {
+  await fs
+    .doc('hb_tasks/reminder-' + suffix)
+    .set({ ...(await dueRef.get()).data(), id: 'reminder-' + suffix, ...link })
+}
+await fs.doc('hb_leads/qa-reminder-enquiry').set({ org: 'hallbridge', name: 'Anjali <Shah>' })
+await fs
+  .doc('hb_tasks/reminder-foreign')
+  .set({
+    ...(await dueRef.get()).data(),
+    id: 'reminder-foreign',
+    org: 'south',
+    owner: 'south@example.test',
+    caseId: id,
+  })
 await dailyTaskReminders.run({})
 await dailyTaskReminders.run({})
 const reminders = await fs.collection('hb_messages').where('taskId', '==', 'reminder-test').get()
 assert.equal(reminders.size, 1)
 assert.equal(reminders.docs[0].data().destination, 'staff@example.test')
+for (const [suffix, label] of [
+  ['application', 'Application for Student'],
+  ['enquiry', 'Enquiry from Anjali <Shah>'],
+  ['missing', null],
+  ['foreign', null],
+  ['test', null],
+]) {
+  const rows = await fs
+    .collection('hb_messages')
+    .where('taskId', '==', 'reminder-' + suffix)
+    .get()
+  assert.equal(rows.size, 1)
+  const m = rows.docs[0].data()
+  assert.match(m.text, /Due: 1 January 2020/)
+  assert.ok(![m.subject, m.html, m.text].some((value) => value.includes(m.reference)))
+  if (label) assert.ok(m.text.includes(label))
+  else assert.doesNotMatch(m.text, /Application for|Enquiry from/)
+  if (suffix === 'application') assert.match(m.text, /Management.*Autumn/)
+  if (suffix === 'enquiry') assert.ok(m.html.includes('Anjali &lt;Shah&gt;'))
+}
 console.log(
   'Passed Firebase integration: authentication, password-only administrator access, rules, tenant isolation, retry safety, evidence upload, submission, outbox, blocked session.',
 )

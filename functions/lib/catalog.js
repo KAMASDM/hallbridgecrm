@@ -248,6 +248,28 @@ export function renderMessage(category, name, reference, detail = '') {
   )
   return emailLayout(subject, title, paragraphs, label, url)
 }
+export function renderTaskReminder(recipient, task, record) {
+  const [heading, intro] = categories.reminder
+  const [label, route] = emailActions.reminder
+  const date = new Date(task.due + 'T00:00:00Z')
+  const due = Number.isFinite(date.getTime())
+    ? date.toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      })
+    : task.due
+  const lines = ['Hello ' + recipient + ',', intro, task.name, 'Due: ' + due]
+  if (record?.name) {
+    lines.push((task.caseId ? 'Application for ' : 'Enquiry from ') + record.name)
+    if (task.caseId) {
+      const programme = [record.course, record.university, record.intake].filter(Boolean)
+      if (programme.length) lines.push(programme.join(' · '))
+    }
+  }
+  return emailLayout(heading, heading + ' · ' + task.name, lines, label, liveWorkspace + route)
+}
 export function renderVerificationEmail(name, workspace, url) {
   const title = 'Verify your Hallbridge email'
   return emailLayout(
