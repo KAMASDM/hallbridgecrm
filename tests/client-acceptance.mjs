@@ -51,7 +51,7 @@ try {
   await clear.click()
   assert.equal((await records(p)).cases.length, initial.cases.length)
   p.once('dialog', (d) => d.accept())
-  await clear.click()
+  await Promise.all([p.waitForEvent('domcontentloaded'), clear.click()])
   await p.waitForFunction((k) => JSON.parse(localStorage.getItem(k)).cases.length === 0, SAMPLE_KEY)
   await p.reload()
   await p.locator('aside .profile').waitFor()
@@ -61,7 +61,10 @@ try {
   assert.equal((await records(other)).cases.length, initial.cases.length)
   await p.locator('aside .profile').click()
   p.once('dialog', (d) => d.accept())
-  await p.getByRole('button', { name: 'Restore practice scenarios' }).click()
+  await Promise.all([
+    p.waitForEvent('domcontentloaded'),
+    p.getByRole('button', { name: 'Restore practice scenarios' }).click(),
+  ])
   await p.waitForFunction((k) => JSON.parse(localStorage.getItem(k)).cases.length > 0, SAMPLE_KEY)
   assert.equal((await records(p)).cases.length, initial.cases.length)
   assert.deepEqual((await records(p)).courses, initial.courses)

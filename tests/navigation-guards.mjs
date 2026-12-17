@@ -1,8 +1,11 @@
-import { chromium } from '@playwright/test'
+import { chromium, webkit } from '@playwright/test'
 import assert from 'node:assert/strict'
 
 const base = process.env.TEST_URL || 'http://localhost:5173'
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser =
+  process.env.TEST_BROWSER === 'webkit'
+    ? await webkit.launch()
+    : await chromium.launch({ channel: 'chrome' })
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   page.setDefaultTimeout(8000)
