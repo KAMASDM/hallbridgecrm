@@ -1,0 +1,30 @@
+WEBVTT
+
+1-1
+00:00:00.000 --> 00:00:02.500
+In Settings, open Report schedules.
+
+1-2
+00:00:02.500 --> 00:00:08.000
+Each row shows the report, recipient, frequency and next run date.
+
+2-1
+00:00:08.000 --> 00:00:12.535
+Open an existing schedule to check its recipient and current status.
+
+2-2
+00:00:12.535 --> 00:00:15.833
+Pause a schedule when delivery should stop temporarily.
+
+3-1
+00:00:15.833 --> 00:00:19.389
+Return to the list and choose New schedule.
+
+3-2
+00:00:19.389 --> 00:00:23.834
+Set the report, breakdown, recipient email, frequency and first report
+
+3-3
+00:00:23.834 --> 00:00:25.167
+date before saving.
+

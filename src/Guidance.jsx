@@ -13,6 +13,7 @@ const paths = {
   agent: ['cases', 'tasks', 'messages'],
 }
 const instructions = {
+  help: 'Choose a narrated screen recording or use its timestamped transcript to jump to a specific step.',
   chat: 'Open your agency’s conversation to send a message or attach a file. System administrators can review agency rooms.',
   home: 'Use the overview to find outstanding work. Select a student name to open their dashboard.',
   access:
@@ -121,6 +122,15 @@ export function Guidance({ actor, role, groups, page, nav, openGuide, setOpenGui
             <X size={18} />
           </button>
         </div>
+        <button
+          className="secondary"
+          onClick={() => {
+            setOpenGuide(false)
+            nav('help')
+          }}
+        >
+          Watch video tutorials
+        </button>
         <div className="guidetrack">
           {steps.map(([id, label, Glyph], i) => (
             <button

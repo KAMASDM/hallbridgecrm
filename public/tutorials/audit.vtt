@@ -1,0 +1,22 @@
+WEBVTT
+
+1-1
+00:00:00.000 --> 00:00:04.700
+Open the Audit log to see the event, actor, timestamp and record
+
+1-2
+00:00:04.700 --> 00:00:07.833
+reference. Use these together to trace a change.
+
+2-1
+00:00:07.833 --> 00:00:10.719
+Open an event to inspect its details.
+
+2-2
+00:00:10.719 --> 00:00:14.430
+Use its reference when reviewing the corresponding student or
+
+2-3
+00:00:14.430 --> 00:00:15.667
+investigating a handover.
+

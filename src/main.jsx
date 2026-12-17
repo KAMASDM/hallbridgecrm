@@ -48,6 +48,7 @@ import { QuickCreate } from './QuickCreate'
 import Auth, { Brand } from './Auth'
 import { InstallApp } from './InstallApp'
 import { Dashboard } from './Dashboard'
+import { Tutorials } from './Tutorials'
 import { Guidance } from './Guidance'
 import { samplePeople } from './sample'
 import AgencyChat from './AgencyChat'
@@ -80,6 +81,7 @@ const groups = [
       ['hr', 'People & HR', BriefcaseBusiness],
       ['access', 'Roles & access', ShieldCheck, 'access'],
       ['settings', 'Settings', Settings2],
+      ['help', 'Help & tutorials', BookOpenCheck],
     ],
   ],
 ]
@@ -275,7 +277,7 @@ function App() {
     const id = page.startsWith('student/') && page.split('/')[1]
     const name = id
       ? state?.data.cases.find((r) => r.id === id)?.name || 'Student'
-      : groups.flatMap(([, links]) => links).find(([key]) => key === page)?.[1]
+      : groups.flatMap(([, links]) => links).find(([key]) => key === page.split('/')[0])?.[1]
     document.title = state && name ? name + ' · Hallbridge' : 'Hallbridge · Admissions workspace'
   }, [page, state])
   if (!ready || loading)
@@ -309,7 +311,9 @@ function App() {
     .filter((g) => g[1].length)
   const [, studentId, studentTab] = page.startsWith('student/') ? page.split('/') : []
   const active =
-      activeGroups.flatMap((x) => x[1]).find((x) => x[0] === (studentId ? 'cases' : page)) ||
+      activeGroups
+        .flatMap((x) => x[1])
+        .find((x) => x[0] === (studentId ? 'cases' : page.startsWith('help/') ? 'help' : page)) ||
       groups[0][1][0],
     current = active[0]
   const tablist = (subtabs[current] || []).filter((k) =>
@@ -752,7 +756,7 @@ function App() {
               blocked={!!(utility || menu || spec || record || composeDialog)}
             />
             <InstallApp suggest />
-            <div className="view" key={page}>
+            <div className="view" key={current === 'help' ? current : page}>
               {tablist.length > 0 && (
                 <Tabs
                   className="areaTabs"
@@ -779,6 +783,13 @@ function App() {
                 ) : (
                   <Empty text="This application is unavailable in your workspace." />
                 )
+              ) : current === 'help' ? (
+                <Tutorials
+                  actor={actor}
+                  groups={activeGroups}
+                  lessonId={page.split('/')[1]}
+                  nav={nav}
+                />
               ) : current === 'home' ? (
                 <Dashboard />
               ) : current === 'chat' ? (

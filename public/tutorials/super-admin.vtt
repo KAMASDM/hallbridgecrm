@@ -1,0 +1,34 @@
+WEBVTT
+
+1-1
+00:00:00.000 --> 00:00:02.680
+Open the student and select Actions.
+
+1-2
+00:00:02.680 --> 00:00:06.700
+Expand Sensitive actions. The designated super administrator can override
+
+1-3
+00:00:06.700 --> 00:00:11.167
+a stage when the normal workflow needs an authorised correction.
+
+2-1
+00:00:11.167 --> 00:00:14.854
+Choose the corrected stage and enter a specific reason.
+
+2-2
+00:00:14.854 --> 00:00:17.722
+Check the application before applying the override;
+
+2-3
+00:00:17.722 --> 00:00:21.000
+it updates the journey and reconciles outstanding work.
+
+3-1
+00:00:21.000 --> 00:00:26.365
+Open the audit log in Settings. Review the override entry to confirm the
+
+3-2
+00:00:26.365 --> 00:00:29.667
+actor, previous stage, new stage and recorded reason.
+

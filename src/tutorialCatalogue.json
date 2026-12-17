@@ -1,0 +1,1088 @@
+[
+  {
+    "id": "journey-tour",
+    "title": "Follow a student from enquiry to enrolment",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "admissions"
+    ],
+    "duration": 68.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "The journey begins with an enquiry. An adviser follows up until the student registers and the enquiry is marked Applied. The registered student can now have one or more university applications."
+      },
+      {
+        "start": 11.833,
+        "text": "Open a draft. Collect and review the required evidence, using shared student documents and a programme-specific statement of purpose. Submit the completed file for a decision."
+      },
+      {
+        "start": 23.333,
+        "text": "Next, admissions assesses the file. It can request replacements, record a rejection, or record acceptance and upload the university offer. Here is a case at Conditional offer."
+      },
+      {
+        "start": 35.167,
+        "text": "After the offer, Conversion books two mocks, records feedback and schedules the formal interview. A pass leads to deposit verification; eligible cases can also take a resit."
+      },
+      {
+        "start": 46.667,
+        "text": "Compliance checks the deposit, financial evidence, TB decision and offer conditions before CAS is issued. It then checks individual visa requirements and records submission and outcome."
+      },
+      {
+        "start": 58.5,
+        "text": "Finally record travel, arrival and the university’s enrolment confirmation. Open History on this enrolled example to see who handled each stage and when."
+      }
+    ]
+  },
+  {
+    "id": "orientation",
+    "title": "Find your work and open a student",
+    "group": "Student journey",
+    "module": "home",
+    "grants": [
+      "admissions"
+    ],
+    "duration": 19,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Start on Overview. Use the intake filter to focus the dashboard on a particular recruitment period."
+      },
+      {
+        "start": 6.333,
+        "text": "Open workspace search. Enter a name or reference to find records available to your role."
+      },
+      {
+        "start": 12,
+        "text": "Select an application result to open the student dashboard. The current stage and next action are shown together."
+      }
+    ]
+  },
+  {
+    "id": "enquiry",
+    "title": "Capture an enquiry and record registration",
+    "group": "Student journey",
+    "module": "leads",
+    "grants": [
+      "leads"
+    ],
+    "duration": 32.5,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Choose New enquiry. Enter the student’s contact details and location so the adviser can follow up."
+      },
+      {
+        "start": 6.5,
+        "text": "Continue to study plans and record the programme of interest. Use the final step to set the next action, date and adviser."
+      },
+      {
+        "start": 14.333,
+        "text": "Create the enquiry. Open Update enquiry after speaking with the student. Choose Applied once registration is confirmed and record why the status changed."
+      },
+      {
+        "start": 24.5,
+        "text": "Save the update. Start application now appears on the enquiry. You can also select this student in the application form."
+      }
+    ]
+  },
+  {
+    "id": "applications",
+    "title": "Create university applications from an applied enquiry",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "intake"
+    ],
+    "duration": 27.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Choose New application. The picker shows registered enquiries marked Applied. Select Sameer Shah for this example."
+      },
+      {
+        "start": 7.5,
+        "text": "Select each university programme and intake the student wants. One registration can produce several applications, each with its own decision."
+      },
+      {
+        "start": 16.667,
+        "text": "Continue to documents. Filing starts on the student dashboard. Share common evidence across the student’s programmes and keep a separate statement of purpose for each."
+      }
+    ]
+  },
+  {
+    "id": "student",
+    "title": "Use the student dashboard and handover history",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "admissions"
+    ],
+    "duration": 24.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Click a student’s name to open their application. The overview shows the current stage, programme and next recommended action."
+      },
+      {
+        "start": 7.833,
+        "text": "Open Stages to follow the application timeline. Each step belongs to this particular university application."
+      },
+      {
+        "start": 15.167,
+        "text": "Use History to review dated activity before handing over. Documents and Interviews have their own tabs so the next colleague can find the evidence and appointments."
+      }
+    ]
+  },
+  {
+    "id": "documents",
+    "title": "File a batch and review the evidence",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "upload"
+    ],
+    "duration": 28.5,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Documents on a draft application. Choose several files together or drop them onto the intake area."
+      },
+      {
+        "start": 6.667,
+        "text": "Review the suggested categories before filing. Here a passport and a statement of purpose are recognised from their filenames. Correct any uncertain match using the category menu."
+      },
+      {
+        "start": 18,
+        "text": "File the two documents and check the processing result. Open a checklist item to see its versions. Complete the required checklist before submitting the application."
+      }
+    ]
+  },
+  {
+    "id": "submission",
+    "title": "Submit a completed application",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "intake",
+      "upload"
+    ],
+    "duration": 24.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "This practice draft has its required evidence attached. In Documents, check the version beside each required item before submitting."
+      },
+      {
+        "start": 8.5,
+        "text": "Open Actions and select Submit application. Check the student and programme before confirming the submission."
+      },
+      {
+        "start": 15.167,
+        "text": "Confirm submission. The stage changes to Submitted and the next handover goes to admissions. Use History to verify when the application was submitted."
+      }
+    ]
+  },
+  {
+    "id": "assessment",
+    "title": "Assess a submission and hand it to a colleague",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "assess"
+    ],
+    "duration": 22.667,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Filter Applications to Submitted, then open the stage board. The action menu on each card lists the next permitted transitions."
+      },
+      {
+        "start": 8.333,
+        "text": "Choose Begin assessment. Record the assessment notes and add a handover note for the next colleague."
+      },
+      {
+        "start": 14.333,
+        "text": "Confirm the assessment and switch the filter to Assessment. Open the student, then Internal notes to read the handover or reply to its thread."
+      }
+    ]
+  },
+  {
+    "id": "replacements",
+    "title": "Request a replacement and review the new version",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "assess",
+      "upload"
+    ],
+    "duration": 27,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "During assessment, choose Request replacement. Identify the specific document and explain what must change so the student knows what to provide."
+      },
+      {
+        "start": 9.333,
+        "text": "Confirm the request. In Documents, use the passport upload control to attach the corrected file. The previous version stays in the history."
+      },
+      {
+        "start": 18.333,
+        "text": "Open Review evidence, choose Passport, and record the decision and notes. Confirm the review before returning the file to admissions."
+      }
+    ]
+  },
+  {
+    "id": "estimate",
+    "title": "Review entry requirements and the admission estimate",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "assess"
+    ],
+    "audience": "internal",
+    "duration": 24,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "On the student dashboard, open Admission estimate. Read the entry profile and the number of comparable decisions before interpreting the estimate."
+      },
+      {
+        "start": 8.833,
+        "text": "Choose Review entry profile. Compare the student’s evidence with the programme’s published requirements and select the appropriate assessment."
+      },
+      {
+        "start": 16.833,
+        "text": "Save the review. Use the estimate alongside the underlying evidence. The university makes the admissions decision."
+      }
+    ]
+  },
+  {
+    "id": "decision",
+    "title": "Record a decision and attach the offer letter",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "assess",
+      "offer"
+    ],
+    "duration": 33.333,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open a submitted application. From Actions, choose Record university acceptance. For an unsuccessful decision, use Reject application and record the reason instead."
+      },
+      {
+        "start": 11.167,
+        "text": "Enter the university decision date and confirm. Acceptance makes the offer-letter upload available."
+      },
+      {
+        "start": 17.333,
+        "text": "Open Upload university offer letter. Attach the letter, record the issue date, and enter any outstanding conditions."
+      },
+      {
+        "start": 25,
+        "text": "Save the letter. The application enters Conditional offer when conditions are recorded. Conversion can now book the first mock interview."
+      }
+    ]
+  },
+  {
+    "id": "interviews",
+    "title": "Book mock interviews and record the formal result",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "progress"
+    ],
+    "duration": 46,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "From a conditional offer, select Book Mock PCI 1. Set the appointment, time zone and interview owner, then confirm the booking."
+      },
+      {
+        "start": 8.667,
+        "text": "Open Interviews for the practice questions. Round one covers study plans and course fit. Use the questions as prompts and record the student’s own answers."
+      },
+      {
+        "start": 18.333,
+        "text": "Complete the first mock with feedback and book the second. Round two covers finances and practical plans. Completing round two opens formal interview booking."
+      },
+      {
+        "start": 28.333,
+        "text": "After round two, record the feedback and next appointment. Choose the formal interview owner before confirming the booking."
+      },
+      {
+        "start": 35.833,
+        "text": "On a case at Formal PCI, enter the university result and notes. A pass moves the case to deposit due. Use the resit booking when a further attempt is offered."
+      }
+    ]
+  },
+  {
+    "id": "finance",
+    "title": "Verify the deposit and clear pre-CAS evidence",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "progress"
+    ],
+    "duration": 38.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Record payment on a Deposit due case. Enter each receipt separately with its amount, currency, date, reference and verification status."
+      },
+      {
+        "start": 9.833,
+        "text": "A verified payment counts towards the deposit threshold. Attach the receipt and save the payment before confirming that half of tuition has been received."
+      },
+      {
+        "start": 19,
+        "text": "Confirm the tuition figure to start the financial and TB review. The case requests the pre-CAS evidence needed by compliance."
+      },
+      {
+        "start": 27,
+        "text": "On a cleared example, open Record CAS. Enter the reference, issue date and letter. Verify the deposit, offer conditions and accepted evidence before issuing CAS."
+      }
+    ]
+  },
+  {
+    "id": "visa-submit",
+    "title": "Record a visa submission against the checked requirements",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "progress"
+    ],
+    "duration": 27.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Start with a case at CAS issued. Review the individual checklist, selecting only circumstances that apply. In this fictional example no additional circumstances apply and the passport is already accepted."
+      },
+      {
+        "start": 13.167,
+        "text": "Confirm the checklist and open Record visa submission. Enter the GWF reference and submission date from the visa record."
+      },
+      {
+        "start": 20.833,
+        "text": "Confirm submission to move to Visa submitted. The visa outcome is recorded separately once the decision arrives."
+      }
+    ]
+  },
+  {
+    "id": "visa",
+    "title": "Review visa requirements and record the outcome",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "progress"
+    ],
+    "duration": 29.667,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "On a CAS issued application, open Set visa document requirements. Select the circumstances that apply and confirm the checklist review."
+      },
+      {
+        "start": 9.167,
+        "text": "Save and open Documents to see the individual visa requirements. After the required evidence is accepted, record the submission date and GWF reference in Actions."
+      },
+      {
+        "start": 19.667,
+        "text": "For a submitted visa, open Record visa outcome. Choose the actual decision, enter its date and explain the outcome. A grant makes travel available."
+      }
+    ]
+  },
+  {
+    "id": "enrolment",
+    "title": "Record travel, arrival and enrolment",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "progress"
+    ],
+    "duration": 28.333,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "From Visa granted, open Update travel. Record the planned and actual travel dates as they become known."
+      },
+      {
+        "start": 6.667,
+        "text": "Confirm the travel update. Use Record student milestone for individual arrival or right-to-study checks. Open Record enrolment when the university confirms attendance."
+      },
+      {
+        "start": 17.333,
+        "text": "Select Enrolled, enter the confirmation date and its source, then save. If the student defers or does not enrol, choose that outcome instead. History preserves the journey."
+      }
+    ]
+  },
+  {
+    "id": "exceptions",
+    "title": "Handle rejection, a resit or a deferral",
+    "group": "Student journey",
+    "module": "cases",
+    "grants": [
+      "assess",
+      "progress"
+    ],
+    "duration": 36,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "For an unsuccessful university decision, open Sensitive actions and choose Reject application. Enter the decision date and reason. A configured second review sends the request for independent approval."
+      },
+      {
+        "start": 12.5,
+        "text": "For an interview that needs a further attempt, use Book PCI resit at Formal PCI. Enter the reason, appointment, time zone and owner. The case now awaits the resit result."
+      },
+      {
+        "start": 24.167,
+        "text": "When enrolment is deferred, record Deferred with the date and university source. The file can later return for enrolment confirmation. Keep the history so the next employee can follow up."
+      }
+    ]
+  },
+  {
+    "id": "account",
+    "title": "Activate an invitation and sign in",
+    "group": "Team workspace",
+    "module": "home",
+    "grants": [],
+    "duration": 24.5,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Use the invitation sent to your work email. On the access screen, choose Activate invitation."
+      },
+      {
+        "start": 6.5,
+        "text": "Enter the invited address and choose a password. After submitting, open the verification email and follow its link. Here we stop before submitting the practice address."
+      },
+      {
+        "start": 17,
+        "text": "Choose Sign in once verified. If you forget your password, open Reset password and enter the same work address."
+      }
+    ]
+  },
+  {
+    "id": "mobile",
+    "title": "Navigate the mobile workspace",
+    "group": "Team workspace",
+    "module": "home",
+    "grants": [
+      "admissions"
+    ],
+    "duration": 24.667,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "On a phone, use the labelled bottom bar to switch between your most-used pages. Tap More to see the rest of your workspace."
+      },
+      {
+        "start": 7.833,
+        "text": "Close More and open the navigation menu at the top left. Only modules available to this role appear here."
+      },
+      {
+        "start": 14.5,
+        "text": "Open Applications and tap a student’s name to see their dashboard. For an install option, open Account; supported browsers can add Hallbridge to the home screen."
+      }
+    ]
+  },
+  {
+    "id": "tasks",
+    "title": "Find overdue work and update a task",
+    "group": "Team workspace",
+    "module": "tasks",
+    "grants": [
+      "tasks"
+    ],
+    "duration": 23.333,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Work queue and choose Overdue. Use the due date, owner and application reference to decide which task to handle first."
+      },
+      {
+        "start": 7.833,
+        "text": "Open a task and read its application reference and instructions. Workflow tasks can open the corresponding stage action for the responsible team."
+      },
+      {
+        "start": 17,
+        "text": "Close the task and switch to My work to see your own assignments. Check this list after each handover."
+      }
+    ]
+  },
+  {
+    "id": "communications",
+    "title": "Prepare a message and track delivery",
+    "group": "Team workspace",
+    "module": "messages",
+    "grants": [
+      "messages"
+    ],
+    "duration": 27.333,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Templates in Communications. Review the message category, its wording and the action the recipient will be invited to take."
+      },
+      {
+        "start": 8,
+        "text": "Choose Compose message and select the application. Check the recipient, contact permissions and channel before queuing an email or WhatsApp message."
+      },
+      {
+        "start": 17,
+        "text": "Queue the communication, then open Messages to review its status. Queued means it is waiting for delivery. This practice workspace does not send real messages."
+      }
+    ]
+  },
+  {
+    "id": "room",
+    "title": "Send an agency message or attachment",
+    "group": "Team workspace",
+    "module": "chat",
+    "grants": [],
+    "audience": "agency",
+    "duration": 20.5,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "In Agency chat, use General for an internal conversation that is independent of a university application. Write a message for your team."
+      },
+      {
+        "start": 8.833,
+        "text": "Attach a file and select Send. Open the posted attachment to retrieve it. For a file already on a student checklist, switch to that application room and share the existing version instead."
+      }
+    ]
+  },
+  {
+    "id": "agency-chat",
+    "title": "Use agency chat and share application files",
+    "group": "Team workspace",
+    "module": "chat",
+    "grants": [
+      "admissions",
+      "upload"
+    ],
+    "audience": "agency",
+    "duration": 37.333,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Use the general room for internal agency messages. Write your message and press Send. Colleagues in the same agency share the conversation."
+      },
+      {
+        "start": 8.833,
+        "text": "Choose a student application to start a case-specific conversation. Open Share existing document and select a stored version. Sharing references the file already on the application."
+      },
+      {
+        "start": 20.5,
+        "text": "Use Edit tags to label a shared file, or Pin document to keep it easy to find in this conversation."
+      },
+      {
+        "start": 27.167,
+        "text": "Application forms lets an authorised colleague complete an upload inside chat. Choose the upload form and post it; the resulting file belongs to the student checklist."
+      }
+    ]
+  },
+  {
+    "id": "agency-profile",
+    "title": "Review your agency profile and contacts",
+    "group": "Team workspace",
+    "module": "agencies",
+    "grants": [],
+    "audience": "agency",
+    "duration": 18.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Partner agencies in your agency workspace. Select your agency name to review the contact details and partnership status."
+      },
+      {
+        "start": 8.5,
+        "text": "Check that the named contact and communication preference are current. Your agency workspace limits the applications and conversations that your team can access."
+      }
+    ]
+  },
+  {
+    "id": "reports",
+    "title": "Filter a report and interpret the chart",
+    "group": "Team workspace",
+    "module": "reports",
+    "grants": [
+      "reports"
+    ],
+    "duration": 24.333,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Choose a report for the question you need to answer. The YSJ partner report groups recruitment measures by intake and campus."
+      },
+      {
+        "start": 7.833,
+        "text": "Change the chart measure to Enrolled to compare confirmed students. Use the source table to read the underlying counts."
+      },
+      {
+        "start": 15,
+        "text": "Open the report filters and select a breakdown. Check the cohort and reporting period before sharing a PDF or exported table where your role permits."
+      }
+    ]
+  },
+  {
+    "id": "agencies",
+    "title": "Approve an agency and invite its administrator",
+    "group": "Administration",
+    "module": "agencies",
+    "grants": [
+      "agencies",
+      "access"
+    ],
+    "audience": "internal",
+    "duration": 26.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open a partner agency marked In review. Check the named contact and work email before authorising access."
+      },
+      {
+        "start": 7,
+        "text": "Choose Approve and invite administrator. Enter the decision reason. Confirm only after verifying that the contact should control this agency’s workspace."
+      },
+      {
+        "start": 16.5,
+        "text": "Confirm the invitation. The agency becomes active and an invitation is queued for the named contact. The contact activates and verifies their email before signing in."
+      }
+    ]
+  },
+  {
+    "id": "roles",
+    "title": "Define permissions and invite a team member",
+    "group": "Administration",
+    "module": "access",
+    "grants": [
+      "access"
+    ],
+    "audience": "internal",
+    "duration": 22.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Roles and choose New role. Select the intended workspace before granting permissions."
+      },
+      {
+        "start": 6,
+        "text": "Name the role and select the permissions needed for the job. Save the role so it becomes available in the invitation form."
+      },
+      {
+        "start": 13,
+        "text": "Open Team members and select Invite member. Enter the colleague’s work email and choose the new role. Review the workspace before creating the invitation."
+      }
+    ]
+  },
+  {
+    "id": "agency-roles",
+    "title": "Invite staff inside your own agency",
+    "group": "Administration",
+    "module": "access",
+    "grants": [
+      "access"
+    ],
+    "audience": "agency",
+    "duration": 26.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "As an agency administrator, open Roles to inspect your agency’s roles. New role shows the permissions your agency can delegate."
+      },
+      {
+        "start": 8.5,
+        "text": "Name the role, select the permissions and save. Colleagues with this role share the agency workspace and its applications."
+      },
+      {
+        "start": 16.167,
+        "text": "In Team members, choose Invite member, enter their individual address, and select the agency role. The invitation and verification emails guide them through activation."
+      }
+    ]
+  },
+  {
+    "id": "courses",
+    "title": "Add programmes, intakes and bulk course updates",
+    "group": "Administration",
+    "module": "courses",
+    "grants": [
+      "catalogue"
+    ],
+    "duration": 37.5,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "In Course master, open New programme to enter the university, award, campus, intake, fees and evidence requirements. A different intake can have its own entry."
+      },
+      {
+        "start": 11,
+        "text": "For a spreadsheet update, close the blank form and choose Bulk upload courses. Download the sample CSV and use its column headings."
+      },
+      {
+        "start": 19.833,
+        "text": "Upload the completed CSV. Review the preview before importing. Here the repeated entry is skipped, while the distinct course is ready to create."
+      },
+      {
+        "start": 29.167,
+        "text": "Confirm the import and check the created and skipped totals. The catalogue retains the intake and requirements for future applications."
+      }
+    ]
+  },
+  {
+    "id": "schedules",
+    "title": "Schedule a recurring report",
+    "group": "Administration",
+    "module": "settings",
+    "grants": [
+      "scheduleReports"
+    ],
+    "duration": 25.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "In Settings, open Report schedules. Each row shows the report, recipient, frequency and next run date."
+      },
+      {
+        "start": 8,
+        "text": "Open an existing schedule to check its recipient and current status. Pause a schedule when delivery should stop temporarily."
+      },
+      {
+        "start": 15.833,
+        "text": "Return to the list and choose New schedule. Set the report, breakdown, recipient email, frequency and first report date before saving."
+      }
+    ]
+  },
+  {
+    "id": "controls",
+    "title": "Review stage controls and independent approvals",
+    "group": "Administration",
+    "module": "settings",
+    "grants": [
+      "catalogue",
+      "approve"
+    ],
+    "duration": 24.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Stage controls. A control can require supporting evidence or a second reviewer for a specific operation."
+      },
+      {
+        "start": 7.667,
+        "text": "Open Stage approvals to find requests waiting for a decision. Select a request to see its application and the proposed action."
+      },
+      {
+        "start": 15.667,
+        "text": "Choose Approve request to review the confirmation form. The reviewer should be independent of the requester. Confirm only after checking the underlying record."
+      }
+    ]
+  },
+  {
+    "id": "templates",
+    "title": "Manage offer letter templates",
+    "group": "Administration",
+    "module": "settings",
+    "grants": [
+      "catalogue",
+      "offer"
+    ],
+    "duration": 15.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Offer templates under Settings. Choose the template for the relevant communication and review the signatory."
+      },
+      {
+        "start": 6.667,
+        "text": "Choose Edit template to maintain the approved wording and merge fields. Check the programme, intake and conditions placeholders before saving a change."
+      }
+    ]
+  },
+  {
+    "id": "duplicates",
+    "title": "Review a possible duplicate student",
+    "group": "Administration",
+    "module": "settings",
+    "grants": [
+      "assess"
+    ],
+    "duration": 15.5,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Duplicate review and select an open match. Compare the referenced applications before deciding whether they belong to the same student."
+      },
+      {
+        "start": 8.333,
+        "text": "Use Link student identity only after checking the match. If the people are different, dismiss the match with a reason."
+      }
+    ]
+  },
+  {
+    "id": "audit",
+    "title": "Trace changes in the audit log",
+    "group": "Administration",
+    "module": "settings",
+    "grants": [
+      "audit"
+    ],
+    "duration": 15.667,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open the Audit log to see the event, actor, timestamp and record reference. Use these together to trace a change."
+      },
+      {
+        "start": 7.833,
+        "text": "Open an event to inspect its details. Use its reference when reviewing the corresponding student or investigating a handover."
+      }
+    ]
+  },
+  {
+    "id": "retention",
+    "title": "Review retention and held records",
+    "group": "Administration",
+    "module": "settings",
+    "grants": [
+      "retention"
+    ],
+    "duration": 16.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Retention to see the approved closure-based retention period and closed records available for review."
+      },
+      {
+        "start": 6.5,
+        "text": "Review the policy before changing the retention period. A held record requires a separate decision before disposal; use anonymisation only after approval."
+      }
+    ]
+  },
+  {
+    "id": "super-admin",
+    "title": "Override a stage and verify its audit trail",
+    "group": "Administration",
+    "module": "settings",
+    "grants": [
+      "audit",
+      "admissions"
+    ],
+    "superAdmin": true,
+    "duration": 29.667,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open the student and select Actions. Expand Sensitive actions. The designated super administrator can override a stage when the normal workflow needs an authorised correction."
+      },
+      {
+        "start": 11.167,
+        "text": "Choose the corrected stage and enter a specific reason. Check the application before applying the override; it updates the journey and reconciles outstanding work."
+      },
+      {
+        "start": 21,
+        "text": "Open the audit log in Settings. Review the override entry to confirm the actor, previous stage, new stage and recorded reason."
+      }
+    ]
+  },
+  {
+    "id": "chat-oversight",
+    "title": "Review an agency conversation as administrator",
+    "group": "Administration",
+    "module": "chat",
+    "grants": [],
+    "audience": "internal",
+    "duration": 15.333,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Use the agency room selector to review a specific partner’s conversation. Each agency has its own room."
+      },
+      {
+        "start": 7,
+        "text": "Switch from general chat to a student application in that agency. Open pinned documents to see the versions colleagues shared for that case."
+      }
+    ]
+  },
+  {
+    "id": "employees",
+    "title": "Maintain an employee profile",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [],
+    "hr": "hrPeople",
+    "duration": 17.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Choose New employee in Employee directory. Enter the employee’s work email, department, manager and joining date."
+      },
+      {
+        "start": 7.5,
+        "text": "Employment data and CRM sign-in are managed separately. Record the salary components here; invite the person to the correct workspace role under Roles and access."
+      }
+    ]
+  },
+  {
+    "id": "attendance",
+    "title": "Record daily attendance",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [],
+    "hr": "hrAttendance",
+    "duration": 15.667,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Choose New attendance record and select the employee. Check the attendance date before choosing a status."
+      },
+      {
+        "start": 6.333,
+        "text": "Choose Remote, Present, Leave or the applicable status, then save. Payroll uses attendance when calculating payable days for the period."
+      }
+    ]
+  },
+  {
+    "id": "payroll",
+    "title": "Prepare, approve and pay monthly payslips",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [],
+    "hr": "hrPayroll",
+    "duration": 28.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Choose Prepare payroll run. Select the payroll month and review each included employee’s payable days."
+      },
+      {
+        "start": 6.5,
+        "text": "Enter deductions for the selected employees. For this practice run, include the first employee and explicitly enter the provident fund, professional tax and income tax amounts."
+      },
+      {
+        "start": 17.833,
+        "text": "Create draft payslips. Open a draft to review its gross pay, deductions and net pay before approval. Approved payslips can then be marked paid and printed."
+      }
+    ]
+  },
+  {
+    "id": "appraisals",
+    "title": "Complete a performance review",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [],
+    "hr": "hrReviews",
+    "duration": 16.5,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Select an appraisal at Self review. Check the review period, goals and employee before starting the review."
+      },
+      {
+        "start": 7,
+        "text": "Choose Submit self review and score delivery, quality and collaboration. Add comments. The next stages are manager review and final HR review."
+      }
+    ]
+  },
+  {
+    "id": "bonuses",
+    "title": "Review a proposed bonus",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [],
+    "hr": "hrRelations",
+    "duration": 12.667,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open the proposed bonus to review the employee, payroll month, amount and reason."
+      },
+      {
+        "start": 5.5,
+        "text": "Choose Approved when the award is authorised. Confirm the status to make it available for that employee’s payroll month."
+      }
+    ]
+  },
+  {
+    "id": "warnings",
+    "title": "Record and follow up an employee warning",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [],
+    "hr": "hrRelations",
+    "duration": 15.833,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open an existing warning. Check the level, reason and review date before following up with the employee."
+      },
+      {
+        "start": 6.333,
+        "text": "Return to Warnings and choose New warning. Select the employee and level, enter the reason and set the review date. The employee can acknowledge an active warning."
+      }
+    ]
+  },
+  {
+    "id": "lifecycle",
+    "title": "Run an onboarding or exit checklist",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [],
+    "hr": "hrLifecycle",
+    "duration": 17,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open Onboarding and exits and select a checklist. Review which items remain for this employee."
+      },
+      {
+        "start": 5.833,
+        "text": "To start a checklist, choose New checklist. Select Onboarding or Exit, set the date and enter one item per line. Complete exit checks before recording the final settlement."
+      }
+    ]
+  },
+  {
+    "id": "staff-files",
+    "title": "Upload an employee document",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [],
+    "hr": "hrDocs",
+    "duration": 16.167,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Choose New employee document. Select the employee and give the file a name that describes its purpose."
+      },
+      {
+        "start": 6.333,
+        "text": "Choose the visibility before attaching the file. HR only limits access to HR staff. Employee and HR makes it available to the employee as well."
+      }
+    ]
+  },
+  {
+    "id": "self-service",
+    "title": "Find your own payslip and review requests",
+    "group": "People and payroll",
+    "module": "hr",
+    "grants": [
+      "self"
+    ],
+    "duration": 14.667,
+    "chapters": [
+      {
+        "start": 0,
+        "text": "Open People and HR from your personal workspace. The tabs show records your role is authorised to see."
+      },
+      {
+        "start": 6.667,
+        "text": "Choose Payroll and open your published payslip to inspect the period and net pay. Open Appraisals to see your own review requests."
+      }
+    ]
+  }
+]

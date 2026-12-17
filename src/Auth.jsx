@@ -18,6 +18,7 @@ import {
   LockKeyhole,
 } from 'lucide-react'
 import { auth, fn, mode } from './service'
+import { AccountTutorial } from './Tutorials'
 import { fieldAdvice, fieldIssue } from './feedback'
 
 const emailField = { key: 'email', label: 'Email address', type: 'email', required: true }
@@ -330,6 +331,7 @@ export default function Auth({ failure = '', reload }) {
           <button className="secondary" onClick={() => mode(true)}>
             Explore sample workspace
           </button>
+          <AccountTutorial />
           <InstallApp />
         </div>
       </section>
