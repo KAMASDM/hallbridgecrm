@@ -184,9 +184,10 @@ function App() {
   }, [toast])
   if (!ready || loading)
     return (
-      <div className="loading">
+      <div className="hb-launch" role="status">
         <Brand />
-        <p>Opening workspace…</p>
+        <p>Opening your workspace…</p>
+        <span className="hb-loadbar" />
       </div>
     )
   if (!state) return <Auth failure={failure} reload={refresh} />
@@ -413,7 +414,7 @@ function App() {
       fields,
       nextHint:
         type === 'leads'
-          ? 'Your assigned adviser follows up here. Once the student registers, update the enquiry to Applied. Then open Applications and select New application.'
+          ? 'Your assigned adviser follows up here. Once the student registers, update the enquiry to Applied. Choose Start application on this enquiry to select a programme and upload documents.'
           : type === 'roles'
             ? 'After saving, assign this role in Team members.'
             : type === 'members'
@@ -514,7 +515,12 @@ function App() {
               <Menu size={20} />
             </button>
             <div className="crumb">
-              <img src="/icons/favicon.png" alt="Hallbridge Education" width="24" height="24" />
+              <img
+                src="/images/hallbridge-mark.webp"
+                alt="Hallbridge Education"
+                width="34"
+                height="33"
+              />
               Workspace
               <ChevronRight size={13} />
               <b>{studentId ? 'Student dashboard' : active[1]}</b>

@@ -1884,3 +1884,306 @@ dialog .modal.intake-drawer {
   .intake-progress li {font-size:12px;}
   .intake-drawer .modalfoot .primary {flex:1;justify-content:center;max-width:260px;}
 }
+
+/* Student intake and document review */
+.student-path ol {
+  padding: 0;
+  margin: 14px 0 18px;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  background: #f5f0fa;
+  border: 1px solid #e4dced;
+  border-radius: 14px;
+  padding: 6px;
+}
+.student-path li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: 1 0 auto;
+  padding: 7px 10px;
+  font-size: 0.82rem;
+  color: #655c70;
+  border-radius: 9px;
+}
+.student-path .current {
+  background: #fff;
+  box-shadow: 0 1px 4px #45315c20;
+  color: #523274;
+  font-weight: 700;
+}
+.lead-handoff,
+.intake-desk {
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid #ded3eb;
+  border-radius: 18px;
+  background: linear-gradient(125deg, #fff 40%, #f6f0fc);
+}
+.lead-handoff,
+.intake-desk header,
+.desk-submit {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.lead-handoff p,
+.desk-drop p,
+.interview-how p,
+.interview-how li {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: #60566a;
+}
+.lead-handoff h3,
+.intake-desk h2,
+.desk-drop h3 {
+  margin: 4px 0;
+}
+.lead-handoff p,
+.desk-drop p {
+  margin: 4px 0;
+}
+.lead-handoff small,
+.desk-context {
+  color: #72568a;
+  font-weight: 650;
+}
+.intake-desk header {
+  position: static;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+}
+.desk-context,
+.desk-submit span,
+.interview-how summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.intake-desk h2 {
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  letter-spacing: -0.04em;
+}
+.desk-count {
+  text-align: right;
+  flex-shrink: 0;
+}
+.desk-count b,
+.desk-count small,
+.desk-file small {
+  display: block;
+}
+.desk-count b {
+  font-size: 1.25rem;
+  color: #583c73;
+}
+.desk-context,
+.desk-count small {
+  font-size: 0.78rem;
+}
+.intake-desk progress {
+  display: block;
+  margin: 14px 0 20px;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #e9e2f0;
+  accent-color: #795997;
+}
+.intake-desk progress::-webkit-progress-bar {
+  background: #e9e2f0;
+}
+.intake-desk progress::-webkit-progress-value {
+  background: #795997;
+}
+.desk-drop {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  border: 1.5px dashed #aa90c3;
+  border-radius: 14px;
+  background: #faf6ff;
+}
+.desk-drop > svg {
+  color: #795997;
+  flex: none;
+}
+.desk-drop > div {
+  flex: 1;
+}
+.desk-drop.dragging {
+  background: #ede1f8;
+  outline: 2px solid #85629e;
+}
+.desk-file {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(120px, 42%) 34px;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid #e8e0ef;
+  padding: 12px 0;
+}
+.desk-file strong {
+  overflow-wrap: anywhere;
+}
+.desk-file small {
+  color: #63566e;
+}
+.desk-file select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid #cec1da;
+  background: #fff;
+  color: #382f43;
+  font: inherit;
+}
+.desk-status:empty {
+  display: none;
+}
+.desk-submit {
+  padding-top: 12px;
+}
+.desk-batch {
+  margin-top: 20px;
+}
+.interview-how,
+.document-library > details {
+  background: white;
+  border: 1px solid #e7dfed;
+  border-radius: 12px;
+  margin: 10px 0;
+  padding: 12px 16px;
+}
+.interview-how summary,
+.document-library > details > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.document-library .docrow > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.application-route {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #f4edf9;
+  color: #66497f;
+  border-radius: 12px;
+  font-size: 0.86rem;
+}
+@media (max-width: 650px) {
+  .student-path ol {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 4px;
+    gap: 0;
+  }
+  .student-path li {
+    flex-direction: column;
+    text-align: center;
+    font-size: 0.68rem;
+    gap: 4px;
+    line-height: 1.15;
+    padding: 7px 2px;
+  }
+  .desk-drop,
+  .lead-handoff,
+  .desk-submit {
+    flex-wrap: wrap;
+  }
+  .desk-drop {
+    padding: 16px;
+  }
+  .desk-drop button,
+  .lead-handoff button,
+  .desk-submit button {
+    width: 100%;
+  }
+  .desk-file {
+    grid-template-columns: 18px minmax(0, 1fr) 34px;
+  }
+  .desk-file select {
+    grid-row: 2;
+    grid-column: 2/4;
+  }
+  .desk-file .icon {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .intake-desk header {
+    align-items: start;
+  }
+  .desk-count {
+    max-width: 90px;
+  }
+  .desk-context {
+    align-items: flex-start;
+  }
+  .document-library .docrow {
+    flex-wrap: wrap;
+  }
+  .document-library .docrow > div {
+    flex: 1 1 55%;
+  }
+  .application-route {
+    gap: 6px;
+    font-size: 0.77rem;
+  }
+}
+
+@media (max-width: 650px) {
+  .studentdashboard .recordbody > .tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow: auto;
+    max-width: 100%;
+    padding: 4px 0 8px;
+    gap: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: #d4c4e1 transparent;
+  }
+  .studentdashboard .recordbody > .tabs button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 38px;
+  }
+}
+
+.interview-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid #ddd3e7;
+  border-radius: 12px;
+  background: #faf7fd;
+  color: #533d69;
+  padding: 14px 16px;
+  font-weight: 700;
+}
+.interview-link span {
+  font-weight: 500;
+  font-size: 0.82rem;
+}
+.interview-how h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.interview-desk > .secondary {
+  margin: 4px 8px 6px 0;
+}

@@ -12,7 +12,7 @@ import { auth, fn, mode } from './service'
 export function Brand() {
   return (
     <div className="brand">
-      <img src="/images/hallbridge-logo.png" alt="Hallbridge Education" />
+      <img src="/images/hallbridge-mark.webp" alt="Hallbridge Education" width="120" height="117" />
     </div>
   )
 }

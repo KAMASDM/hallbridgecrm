@@ -71,10 +71,19 @@ try {
   await context.setOffline(true)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.getByRole('heading', { name: 'You’re offline' }).waitFor()
-  const cache = await page.evaluate(async () =>
-    (await (await caches.open('hallbridge-offline-v1')).keys()).map((r) => new URL(r.url).pathname),
-  )
-  assert.deepEqual(cache, ['/offline.html'])
+  const cache = await page.evaluate(async () => {
+    const names = (await caches.keys()).filter((name) => name.startsWith('hallbridge-offline-'))
+    return (
+      await Promise.all(
+        names.map(async (name) =>
+          (await (await caches.open(name)).keys()).map((request) => new URL(request.url).pathname),
+        ),
+      )
+    )
+      .flat()
+      .sort()
+  })
+  assert.deepEqual(cache, ['/images/hallbridge-mark.webp', '/offline.html'])
   console.log(
     'Student dashboard, task drawer, mobile navigation, manifest, install handler and offline fallback passed.',
   )

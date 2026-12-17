@@ -501,6 +501,13 @@ export function FormDialog({ spec, close }) {
             </>
           ) : application ? (
             <>
+              <div className="application-route">
+                <strong>Registered student</strong>
+                <span>→</span>
+                <strong>Programme</strong>
+                <span>→</span>
+                <span>Documents</span>
+              </div>
               <FieldGroup icon={UserRound} title="Student">
                 <Fields
                   fields={spec.fields.filter((f) => f.key === 'leadId')}

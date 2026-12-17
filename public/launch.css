@@ -1,0 +1,48 @@
+.hb-launch {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, #fffdff 0%, #f6f1fc 64%, #eee7f6 100%);
+  color: #4b405a;
+  font:
+    500 15px/1.5 system-ui,
+    sans-serif;
+}
+.hb-launch img,
+.hb-launch .brand img {
+  width: 120px;
+  height: auto;
+  object-fit: contain;
+}
+.hb-launch p {
+  margin: 18px 0 14px;
+}
+.hb-loadbar {
+  width: 85px;
+  height: 3px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #e5dbef;
+}
+.hb-loadbar::after {
+  content: '';
+  display: block;
+  height: 100%;
+  width: 45%;
+  background: #795993;
+  border-radius: inherit;
+  animation: hb-launch-slide 1.4s ease-in-out infinite alternate;
+}
+@keyframes hb-launch-slide {
+  to {
+    transform: translateX(120%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-loadbar::after {
+    animation: none;
+  }
+}

@@ -1,9 +1,9 @@
-const cacheName = 'hallbridge-offline-v2'
+const cacheName = 'hallbridge-offline-v3'
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(cacheName)
-      .then((cache) => cache.addAll(['/offline.html', '/images/hallbridge-logo.png']))
+      .then((cache) => cache.addAll(['/offline.html', '/images/hallbridge-mark.webp']))
       .then(() => self.skipWaiting()),
   )
 })
@@ -24,7 +24,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request
   if (
     req.method === 'GET' &&
-    req.url === new URL('/images/hallbridge-logo.png', self.location.origin).href
+    req.url === new URL('/images/hallbridge-mark.webp', self.location.origin).href
   ) {
     event.respondWith(
       caches.open(cacheName).then(async (cache) => (await cache.match(req)) || fetch(req)),

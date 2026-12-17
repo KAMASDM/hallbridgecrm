@@ -7,7 +7,7 @@
   "start_url": "/?workspace=live",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f5f3f7",
+  "background_color": "#f6f1fc",
   "theme_color": "#f6f1fc",
   "categories": ["business", "education", "productivity"],
   "icons": [

@@ -1,3 +1,5 @@
+import DocumentIntake from './DocumentIntake'
+import { ApplicationPath, InterviewHandoff } from './ApplicationPath'
 import {
   hasOffer,
   availableDecision,
@@ -551,7 +553,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                 values.status === 'Ready to apply'
                   ? 'Once the student registers, open Applications → New application and select Process a ready enquiry.'
                   : values.status === 'Applied'
-                    ? 'After saving, this student appears in the Applied enquiry dropdown in New application.'
+                    ? 'After saving, choose Start application here to select a programme and upload documents.'
                     : 'Record the conversation and the next follow-up.'
             : undefined,
       save: (d) => command(type, op, d, r),
@@ -564,7 +566,23 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
   )
   const operations = new Map()
   const choices = []
+  let leadAction
   function add(label, fn) {
+    if (
+      type === 'leads' &&
+      [
+        'Update enquiry',
+        'Mark as Applied',
+        'Start application',
+        'Add university application',
+      ].includes(label)
+    ) {
+      if (!leadAction || label !== 'Update enquiry') {
+        if (leadAction) choices.push(btn(leadAction.label, leadAction.fn))
+        leadAction = { label, fn }
+        return
+      }
+    }
     choices.push(btn(label, fn))
   }
   function dl(file) {
@@ -960,6 +978,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
           'Stages',
           ...(choices.length ? ['Actions'] : []),
           'Documents',
+          'Interviews',
           ...(allowed('tasks') ? ['Tasks'] : []),
           'History',
           ...(data.approvals.some((x) => x.reference === id) ||
@@ -1014,11 +1033,42 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
           <Badge value={r.stage || r.status || 'Recorded'} />
           <small>Updated {date(r.updated || r.created)}</small>
         </div>
+        {['cases', 'leads'].includes(type) && !r.disposed && (
+          <ApplicationPath record={r} lead={type === 'leads'} />
+        )}
+        {type === 'leads' && leadAction && (
+          <section className="lead-handoff">
+            <div>
+              <small>Next step</small>
+              <h3>
+                {appliedEnquiry(r)
+                  ? 'Choose a programme and intake'
+                  : 'Record the adviser’s follow-up'}
+              </h3>
+              <p>
+                {appliedEnquiry(r)
+                  ? 'This student is ready to apply. University selection opens their document checklist.'
+                  : 'When the student registers, set the enquiry to Applied to start their application.'}
+              </p>
+            </div>
+            <button className="primary" onClick={leadAction.fn}>
+              {leadAction.label}
+            </button>
+          </section>
+        )}
         {tabs.length > 1 && (
           <div className="tabs">
             {tabs.map((t) => (
               <button
                 key={t}
+                ref={(el) => {
+                  if (
+                    el &&
+                    t === tab &&
+                    el.parentElement.scrollWidth > el.parentElement.clientWidth
+                  )
+                    el.parentElement.scrollLeft = el.offsetLeft - el.parentElement.offsetLeft - 12
+                }}
                 aria-pressed={t === tab}
                 className={t === tab ? 'on' : ''}
                 onClick={() => T(t)}
@@ -1043,7 +1093,10 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                     {suggested.op === 'documents' ? (
                       btn('Open checklist', () => T('Documents'))
                     ) : operations.has(suggested.op) ? (
-                      btn('Continue this step', operations.get(suggested.op))
+                      btn(
+                        suggested.op === 'mock' ? 'Book Mock PCI 1' : 'Continue this step',
+                        operations.get(suggested.op),
+                      )
                     ) : !suggested.op ? (
                       btn('View outcome history', () => T('History'))
                     ) : (
@@ -1052,6 +1105,16 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                       </small>
                     )}
                   </section>
+                )}
+                {!r.disposed && (
+                  <button type="button" className="interview-link" onClick={() => T('Interviews')}>
+                    Interview schedule{' '}
+                    <span>
+                      {hasOffer(r)
+                        ? 'View bookings and feedback'
+                        : 'Starts after a university offer'}
+                    </span>
+                  </button>
                 )}
                 {hasOffer(r) && (
                   <section className="journeypanel">
@@ -1232,19 +1295,45 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
             )}
           </>
         )}
-        {tab === 'Documents' && (
-          <div>
-            <p className="notice">
-              Use the applicant’s qualifications and individual UKVI checklist to determine which
-              evidence applies.{' '}
-              <a href={sources.admissions} target="_blank" rel="noreferrer">
-                University guidance
-              </a>{' '}
-              ·{' '}
-              <a href={sources.visa} target="_blank" rel="noreferrer">
-                UK Student visa guidance
-              </a>
-            </p>
+        {tab === 'Interviews' && (
+          <section className="interview-desk">
+            <h2>Interview schedule</h2>
+            <InterviewHandoff record={r} />
+            {['mock', 'mockTwo', 'formalBooking', 'resit', 'pci', 'retest']
+              .filter((op) => operations.has(op))
+              .map((op) => btn(actions[op].label, operations.get(op)))}
+            <h3>Interview history</h3>
+            {r.history?.some(
+              (e) => e.appointment || e.feedback || e.action === actions.pci.label,
+            ) ? (
+              <Timeline
+                items={r.history.filter(
+                  (e) => e.appointment || e.feedback || e.action === actions.pci.label,
+                )}
+              />
+            ) : (
+              <p>No interviews recorded yet.</p>
+            )}
+          </section>
+        )}
+        {isStudent && (
+          <div className="document-library" hidden={tab !== 'Documents'}>
+            <DocumentIntake record={r} submit={operations.get('submit')} />
+            <h3>Document checklist</h3>
+            <details className="desk-guidance">
+              <summary>University and visa guidance</summary>
+              <p className="notice">
+                Use the applicant’s qualifications and individual UKVI checklist to determine which
+                evidence applies.{' '}
+                <a href={sources.admissions} target="_blank" rel="noreferrer">
+                  University guidance
+                </a>{' '}
+                ·{' '}
+                <a href={sources.visa} target="_blank" rel="noreferrer">
+                  UK Student visa guidance
+                </a>
+              </p>
+            </details>
             {[
               ['Admission requirements', r.required],
               ['Visa requirements', r.visaRequired || []],
@@ -1284,7 +1373,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                 ),
               ],
             ].map(([title, items], i) =>
-              items.length || i === 1 ? (
+              items.length || (i === 1 && r.stage !== 'Draft') ? (
                 <details key={title} open={i < 2}>
                   <summary>
                     {title} ({items.length})
