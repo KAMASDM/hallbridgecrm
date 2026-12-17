@@ -1,10 +1,13 @@
-// Run against a local production preview. Voice synthesis uses macOS say; encoding uses FFmpeg.
+// Record against a local preview or use "voice" to retime existing recordings.
+// Set KOKORO_MODEL_DIR and TUTORIAL_PYTHON for narration, then run "index".
 import { chromium } from '@playwright/test'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { mkdtemp, mkdir, readFile, writeFile, rm, copyFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { prepareSpeech, revoice } from './voice.mjs'
 import { lessons } from './lessons.mjs'
 const exec = promisify(execFile)
 const base = new URL(process.env.TUTORIAL_URL || 'http://127.0.0.1:4340')
@@ -76,25 +79,31 @@ if (process.argv[2] === 'index') {
       }
     }
     await writeFile(join(out, id + '.vtt'), track)
-    await exec('ffmpeg', [
-      '-loglevel',
-      'error',
-      '-y',
-      '-ss',
-      '2',
-      '-i',
-      join(out, id + '.mp4'),
-      '-frames:v',
-      '1',
-      '-q:v',
-      '5',
-      join(out, id + '.jpg'),
-    ])
+    if (!process.argv.includes('--keep-posters'))
+      await exec('ffmpeg', [
+        '-loglevel',
+        'error',
+        '-y',
+        '-ss',
+        '2',
+        '-i',
+        join(out, id + '.mp4'),
+        '-frames:v',
+        '1',
+        '-q:v',
+        '5',
+        join(out, id + '.jpg'),
+      ])
     catalogue.push({
       id,
       title,
       group,
       ...scope,
+      mediaVersion: createHash('sha256')
+        .update(await readFile(join(out, id + '.mp4')))
+        .update(track)
+        .digest('hex')
+        .slice(0, 12),
       duration: chapters.at(-1).end,
       chapters: chapters.map(({ start, text }) => ({ start, text })),
     })
@@ -154,10 +163,23 @@ if (process.argv[2] === 'index') {
   await writeFile('src/tutorialCatalogue.json', JSON.stringify(catalogue, null, 2) + '\n')
   process.exit()
 }
-const selected = process.argv.slice(2)
+const replaceVoice = process.argv[2] === 'voice'
+const selected = process.argv.slice(replaceVoice ? 3 : 2)
+const batch = lessons.filter((l) => !selected.length || selected.includes(l.id))
+if (!batch.length) throw Error('No matching tutorials')
+if (replaceVoice) {
+  const speechDir = await mkdtemp(join(tmpdir(), 'hb-narration-'))
+  try {
+    await prepareSpeech(batch, speechDir)
+    await revoice(batch, speechDir, out)
+  } finally {
+    await rm(speechDir, { recursive: true, force: true })
+  }
+  process.exit()
+}
 const browser = await chromium.launch({ channel: 'chrome' })
 let failures = 0
-for (const lesson of lessons.filter((l) => !selected.length || selected.includes(l.id))) {
+for (const lesson of batch) {
   const work = await mkdtemp(join(tmpdir(), 'hb-clip-'))
   const ctx = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -236,14 +258,14 @@ for (const lesson of lessons.filter((l) => !selected.length || selected.includes
   })
   const api = { p, route, student, click, field, button, dialog, row, tab, upload, base, pause }
   try {
+    await prepareSpeech([lesson], work)
     await route(lesson.route || 'home')
     if (lesson.setup) await lesson.setup(api)
     let elapsed = 0,
       vtt = 'WEBVTT\n\n'
     for (const [index, [text, action]] of lesson.steps.entries()) {
       console.log(lesson.id, index + 1)
-      const audio = join(work, 'voice.aiff')
-      const speech = exec('say', ['-v', 'Daniel', '-r', '163', '-o', audio, text])
+      const audio = join(work, lesson.id, index + '.wav')
       const frames = []
       let done = false
       const recording = (async () => {
@@ -259,7 +281,6 @@ for (const lesson of lessons.filter((l) => !selected.length || selected.includes
       } finally {
         done = true
         await recording
-        await speech
       }
       const voiceLength = Number(
         (

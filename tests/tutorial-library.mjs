@@ -27,6 +27,12 @@ try {
     .click()
   const chapter = catalogue.find((l) => l.id === 'finance').chapters[1]
   await p.waitForFunction((n) => document.querySelector('video').currentTime > n, chapter.start)
+  const revision = catalogue.find((l) => l.id === 'finance').mediaVersion
+  assert.match(revision, /^[a-f0-9]{12}$/)
+  assert.equal(
+    new URL(await v.evaluate((video) => video.currentSrc)).searchParams.get('v'),
+    revision,
+  )
   await v.evaluate((video) => (video.textTracks[0].mode = 'showing'))
   await p.waitForFunction(() => document.querySelector('video').textTracks[0].cues?.length > 0)
   await p.getByRole('button', { name: /Next ·/ }).click()
@@ -48,12 +54,13 @@ try {
           reject(Error('video format or source'))
         }
       })
-      video.src = '/tutorials/' + lesson.id + '.mp4'
+      const revision = '?v=' + lesson.mediaVersion
+      video.src = '/tutorials/' + lesson.id + '.mp4' + revision
       try {
         await loaded
         if (Math.abs(video.duration - lesson.duration) > 1 || video.videoWidth < 390)
           throw Error('unexpected duration or dimensions')
-        const track = await fetch('/tutorials/' + lesson.id + '.vtt'),
+        const track = await fetch('/tutorials/' + lesson.id + '.vtt' + revision),
           poster = await fetch('/tutorials/' + lesson.id + '.jpg')
         if (
           !track.ok ||

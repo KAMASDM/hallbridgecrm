@@ -23,6 +23,7 @@ function Player({ lesson }) {
   const pending = useRef(null)
   const [failed, setFailed] = useState(false)
   const file = '/tutorials/' + lesson.id
+  const revision = '?v=' + lesson.mediaVersion
   function jump(start) {
     const player = ref.current
     if (player.readyState >= 1) player.currentTime = start
@@ -45,14 +46,14 @@ function Player({ lesson }) {
           }
         }}
         onError={() => setFailed(true)}
-        src={file + '.mp4'}
+        src={file + '.mp4' + revision}
       >
-        <track kind="captions" src={file + '.vtt'} srcLang="en" label="English" />
+        <track kind="captions" src={file + '.vtt' + revision} srcLang="en" label="English" />
       </video>
       {failed && (
         <p role="alert">
-          The video could not play here. <a href={file + '.mp4'}>Open the recording</a> or read the
-          transcript below.
+          The video could not play here. <a href={file + '.mp4' + revision}>Open the recording</a>{' '}
+          or read the transcript below.
         </p>
       )}
       <details className="tutorial-transcript">
