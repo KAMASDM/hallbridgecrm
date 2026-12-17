@@ -1,3 +1,4 @@
+import { overrideFields } from './overrides.js'
 import {
   catalogueTuition,
   paidPence,
@@ -196,7 +197,7 @@ export function validate(fields, input) {
   }
   return data
 }
-export async function identity(repo, email) {
+export async function identity(repo, email, ownerEmail = 'hallbridgedevelopment@gmail.com') {
   const a = await repo.get('members', norm(email))
   must(a && a.status === 'Active', 'Your account needs an active workspace invitation.')
   let ceiling = agencyRights
@@ -213,6 +214,7 @@ export async function identity(repo, email) {
   const grants = role?.grants || builtin[2]
   return {
     ...a,
+    superAdmin: a.org === internal && norm(email) === ownerEmail && a.roleId === 'administrator',
     grants:
       a.org === internal
         ? grants
@@ -951,7 +953,43 @@ export async function command(db, a, c, now, id, approved = false) {
     must(visible(a, type, r))
     must(!r.disposed, 'This record has been anonymised')
     if (c.version) must(c.version === r.updated, 'This record changed. Refresh and try again.')
-    if (['cases', 'leads'].includes(type) && ['hold', 'release', 'dispose'].includes(c.op)) {
+    const override = c.op === 'override'
+    if (override) {
+      must(a.org === internal && a.superAdmin === true, 'Super admin authority required')
+      must(['cases', 'leads'].includes(type), 'Unsupported override')
+      must(c.version && c.version === r.updated, 'Refresh the record before overriding')
+      const { target, reason } = validate(overrideFields(type), input)
+      const before = r.stage || r.status
+      must(target !== before, 'Select a different stage or status')
+      make('audit', {
+        org: internal,
+        name: 'Super admin override',
+        recordType: type,
+        reference: r.id,
+        before,
+        after: target,
+        reason,
+        actor,
+        email: a.email,
+      })
+    }
+    if (override && type === 'leads') {
+      const { target, reason } = validate(overrideFields(type), input)
+      result = update(type, r, {
+        status: target,
+        closed: target === 'Closed' ? now : null,
+        history: [
+          ...(r.history || []),
+          event('Super admin override', { from: r.status, status: target, reason }),
+        ],
+      })
+      for (const task of await db.find('tasks', 'leadId', r.id)) {
+        if (task.name?.startsWith('Follow up:'))
+          update('tasks', task, {
+            status: ['Closed', 'Applied'].includes(target) ? 'Done' : 'To do',
+          })
+      }
+    } else if (['cases', 'leads'].includes(type) && ['hold', 'release', 'dispose'].includes(c.op)) {
       need(a, 'retention')
       must(r.closed && input.reason, 'A closed record and decision reason are required')
       if (c.op === 'dispose') {
@@ -1099,7 +1137,9 @@ export async function command(db, a, c, now, id, approved = false) {
       )
       result = update(type, r, { entryProfile: input.entryProfile })
     } else if (type === 'cases') {
-      const act = actions[c.op]
+      const act = override
+        ? { label: 'Super admin override', right: 'admissions', fields: overrideFields(type) }
+        : actions[c.op]
       must(act, 'Unknown workflow action')
       need(a, act.right)
       must(availableDecision(r, c.op), 'This action is unavailable for this offer or decision')
@@ -1134,7 +1174,7 @@ export async function command(db, a, c, now, id, approved = false) {
         d.handoffOwner = next.email
         p.owner = next.email
       }
-      const control = await db.get('controls', c.op)
+      const control = override ? null : await db.get('controls', c.op)
       if (control?.evidence === 'Required' && !d.file)
         d.file = validate(
           [{ key: 'file', label: 'Supporting evidence', type: 'file', required: true }],
@@ -1426,6 +1466,31 @@ export async function command(db, a, c, now, id, approved = false) {
         })
       } else {
         p.stage = act.to || p.stage || r.stage
+        if (override) {
+          p.stage = d.target
+          p.closed = null
+          p.finalPciFailure = d.target === 'PCI failed'
+          p.next = 'Review application'
+          p.due = null
+          if (d.target !== 'Draft' && !r.submitted) p.submitted = now
+          if (d.target === 'Unconditional offer') {
+            p.offerType = 'Unconditional'
+            p.conditionsMet = true
+          }
+          if (d.target === 'Conditional offer') {
+            p.offerType = 'Conditional'
+            p.conditionsMet = false
+          }
+          for (const request of await db.find('approvals', 'reference', r.id)) {
+            if (request.status === 'Pending')
+              update('approvals', request, {
+                status: 'Superseded',
+                reviewer: actor,
+                notes: 'Application stage overridden',
+              })
+          }
+          d.from = r.stage
+        }
         if (c.op === 'pci')
           p.stage =
             d.result === 'Pending' ? r.stage : d.result === 'Passed' ? 'Deposit due' : 'PCI failed'

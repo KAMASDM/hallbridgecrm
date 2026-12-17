@@ -1,7 +1,7 @@
 import ReportVisual from './ReportVisual'
 import React, { useState, useEffect } from 'react'
 import { Download, ChartNoAxesCombined } from 'lucide-react'
-import { useCRM, Empty, date } from './ui'
+import { useCRM, Badge, Empty, Tabs, human } from './ui'
 import { reportNames as names } from '../functions/lib/reporting'
 import { run, getReport } from './service'
 export function csv(name, rows) {
@@ -73,56 +73,57 @@ export default function Reports() {
           </h1>
           <p>Recruitment performance, partner outcomes and operational workload.</p>
         </div>
-        {allowed('export') && report && (
-          <button
-            className="secondary"
-            onClick={async () => {
-              try {
-                await run({ type: 'cases', op: 'export' })
-                window.print()
-              } catch (e) {
-                notify(e.message)
-              }
-            }}
-          >
-            Print / Save PDF
-          </button>
-        )}
-        {allowed('export') && report && (
-          <button
-            className="secondary"
-            onClick={async () => {
-              try {
-                await run({ type: 'cases', op: 'export' })
-                csv(tab, [
-                  [tab, report.dateBasis, report.refreshed],
-                  ...Object.entries(filter).filter(([, v]) => v),
-                  ...report.sections.flatMap((s) => [[s.label], s.head, ...s.rows, []]),
-                ])
-                notify('Report exported')
-              } catch (e) {
-                notify(e.message)
-              }
-            }}
-          >
-            <Download size={16} />
-            Export CSV
-          </button>
-        )}
+        <div className="headact">
+          {allowed('export') && report && (
+            <button
+              className="secondary"
+              onClick={async () => {
+                try {
+                  await run({ type: 'cases', op: 'export' })
+                  window.print()
+                } catch (e) {
+                  notify(e)
+                }
+              }}
+            >
+              Print / Save PDF
+            </button>
+          )}
+          {allowed('export') && report && (
+            <button
+              className="secondary"
+              onClick={async () => {
+                try {
+                  await run({ type: 'cases', op: 'export' })
+                  csv(tab, [
+                    [tab, report.dateBasis, report.refreshed],
+                    ...Object.entries(filter).filter(([, v]) => v),
+                    ...report.sections.flatMap((s) => [[s.label], s.head, ...s.rows, []]),
+                  ])
+                  notify('Report exported')
+                } catch (e) {
+                  notify(e)
+                }
+              }}
+            >
+              <Download size={16} />
+              Export CSV
+            </button>
+          )}
+        </div>
       </div>
-      <div className="tabs">
-        {names.map((n) => (
-          <button className={tab === n ? 'on' : ''} key={n} onClick={() => T(n)}>
-            {n}
-          </button>
-        ))}
-      </div>
+      <Tabs items={names} value={tab} change={T} label="Reports" />
       <details className="card reportfilters">
-        <summary>Filter report and choose breakdown</summary>
+        <summary>
+          <span>Filter report and choose breakdown</span>
+          {Object.values(filter).some(Boolean) && (
+            <em>{Object.values(filter).filter(Boolean).length}</em>
+          )}
+        </summary>
         <section className="filtergrid">
           {['intake', 'campus', 'level', 'course', 'state', 'city', 'Agency', 'route'].map((k) => (
             <label key={k}>
-              {k}
+              {human(k)}
               <select
                 value={filter[k] || ''}
                 onChange={(e) => F({ ...filter, [k]: e.target.value })}
@@ -136,7 +137,7 @@ export default function Reports() {
           ))}
           {['from', 'until'].map((k) => (
             <label key={k}>
-              {k}
+              {human(k)}
               <input
                 type="date"
                 value={filter[k] || ''}
@@ -149,11 +150,18 @@ export default function Reports() {
             <select value={group} onChange={(e) => G(e.target.value)}>
               {['Agency', 'campus', 'intake', 'level', 'course', 'state', 'city', 'route'].map(
                 (x) => (
-                  <option key={x}>{x}</option>
+                  <option key={x} value={x}>
+                    {human(x)}
+                  </option>
                 ),
               )}
             </select>
           </label>
+          {Object.values(filter).some(Boolean) && (
+            <button className="secondary" onClick={() => F({})}>
+              Clear filters
+            </button>
+          )}
         </section>
       </details>
       {allowed('admissions') && report && tab !== names[5] && (
@@ -162,8 +170,20 @@ export default function Reports() {
           <Cohort rows={cohort} open={open} />
         </details>
       )}
-      {failure && <p className="error">{failure}</p>}
-      {!report && !failure && <p>Loading report…</p>}
+      {failure && (
+        <p className="error" role="alert">
+          {failure}
+        </p>
+      )}
+      {!report && !failure && (
+        <div className="card skeleton" role="status">
+          <span className="sr">Loading report…</span>
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
+      )}
       {report?.sections.map(({ label, head, rows }) => (
         <section className="card reportcard" key={label}>
           <div className="cardhead">
@@ -225,18 +245,22 @@ function Cohort({ rows, open }) {
               {r.id} · {r.course}
             </small>
           </span>
-          {r.stage}
+          <Badge value={r.stage} />
         </button>
       ))}
       {last > 0 && (
         <div className="coachbuttons">
-          <button disabled={!index} onClick={() => setPage(index - 1)}>
+          <button className="secondary" disabled={!index} onClick={() => setPage(index - 1)}>
             Previous
           </button>
           <small>
             {index + 1} / {last + 1}
           </small>
-          <button disabled={index === last} onClick={() => setPage(index + 1)}>
+          <button
+            className="secondary"
+            disabled={index === last}
+            onClick={() => setPage(index + 1)}
+          >
             Next
           </button>
         </div>

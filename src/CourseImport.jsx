@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react'
 import { forms } from '../functions/lib/forms'
 import { previewCourseCsv } from './courseCsv'
 import { run } from './service'
-import { Modal, useCRM } from './ui'
+import { Badge, Modal, useCRM } from './ui'
 
 export default function CourseImport({ close }) {
   const { data, refresh } = useCRM()
@@ -65,7 +65,13 @@ export default function CourseImport({ close }) {
     }
   }
   return (
-    <Modal title="Bulk upload courses" kicker="Course master" wide close={() => !busy && close()}>
+    <Modal
+      title="Bulk upload courses"
+      kicker="Course master"
+      wide
+      busy={busy}
+      close={() => !busy && close()}
+    >
       <div className="pad importbody">
         <a className="secondary" href="/course-import-template.csv" download>
           Download sample CSV
@@ -134,7 +140,9 @@ export default function CourseImport({ close }) {
                           </small>
                         )}
                       </td>
-                      <td>{r.status}</td>
+                      <td>
+                        <Badge value={r.status} />
+                      </td>
                       <td>
                         {r.reason ||
                           (r.status === 'Update'
@@ -149,12 +157,20 @@ export default function CourseImport({ close }) {
               </table>
             </div>
             {rows.length > 30 && (
-              <div>
-                <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+              <div className="coachbuttons">
+                <button
+                  className="secondary"
+                  disabled={page === 0}
+                  onClick={() => setPage(page - 1)}
+                >
                   Previous
                 </button>{' '}
                 Page {page + 1} of {Math.ceil(rows.length / 30)}{' '}
-                <button disabled={(page + 1) * 30 >= rows.length} onClick={() => setPage(page + 1)}>
+                <button
+                  className="secondary"
+                  disabled={(page + 1) * 30 >= rows.length}
+                  onClick={() => setPage(page + 1)}
+                >
                   Next
                 </button>
               </div>

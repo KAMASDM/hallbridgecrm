@@ -1,5 +1,6 @@
 import DocumentIntake from './DocumentIntake'
-import { ApplicationPath, InterviewHandoff } from './ApplicationPath'
+import { ApplicationPath, InterviewHandoff, StageMap } from './ApplicationPath'
+import { overrideFields } from '../functions/lib/overrides.js'
 import {
   hasOffer,
   availableDecision,
@@ -35,8 +36,20 @@ import {
   retentionDate,
   isStalled,
 } from '../functions/lib/operations.js'
-import React, { useState } from 'react'
-import { Plus, Search, FileText, Download, Send, ChevronRight } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
+import {
+  ArrowRight,
+  CircleAlert,
+  Plus,
+  Search,
+  FileText,
+  Download,
+  Send,
+  ChevronRight,
+  GraduationCap,
+  ShieldAlert,
+  SlidersHorizontal,
+} from 'lucide-react'
 import {
   stages,
   actions,
@@ -50,7 +63,8 @@ import {
   rights,
 } from '../functions/lib/catalog'
 import { forms, hrTypes, titles } from '../functions/lib/forms'
-import { useCRM, Badge, Empty, Modal, date, human } from './ui'
+import { useCRM, Avatar, Badge, CancelButton, Due, Empty, Modal, Tabs, date, human } from './ui'
+import { present, today } from './context'
 import { CaseTable, milestone } from './Dashboard'
 import { download } from './service'
 import { csv } from './Reports'
@@ -104,7 +118,31 @@ const columns = {
   lifecycle: ['employeeName', 'kind', 'date', 'status'],
   employeeDocs: ['name', 'employeeName', 'visibility', 'created'],
 }
+const heading = {
+  caseId: 'Application',
+  due: 'Due',
+  roleId: 'Role',
+  employeeName: 'Employee',
+  grants: 'Access',
+  org: 'Workspace',
+  next: 'Next action',
+  nextRun: 'Next report',
+  secondReview: 'Independent approval',
+}
 const descriptions = {
+  employees: 'Everyone on the team, with their position and status.',
+  attendance: 'Daily attendance and self check-ins.',
+  payroll: 'Draft, approve and record monthly payslips.',
+  appraisals: 'Self, manager and HR reviews by cycle.',
+  bonuses: 'Proposed and approved bonus payments.',
+  warnings: 'Formal warnings and acknowledgements.',
+  lifecycle: 'Checklists for joiners and leavers.',
+  employeeDocs: 'Private employee files and who can see them.',
+  schedules: 'Reports emailed automatically to named recipients.',
+  controls: 'Choose which steps need evidence or a second approval.',
+  approvals: 'Requests waiting for an independent decision.',
+  offerTemplates: 'Approved wording for draft offer letters.',
+  flags: 'Possible duplicate students to confirm or dismiss.',
   cases: 'Track each application from submission through enrolment.',
   leads: 'Counselling, follow-ups and conversion for direct students.',
   tasks: 'Assignments and upcoming deadlines across your workspace.',
@@ -115,16 +153,33 @@ const descriptions = {
   members: 'Manage accounts, invitations and workspace roles.',
   roles: 'Define what each team member can see and do.',
 }
+const pageSize = 50
 export function RecordList({ type, initial = '' }) {
-  const { data, actor, allowed, create, open, form, command, compose, notify } = useCRM(),
+  const { data, actor, allowed, create, open, form, command, compose, notify, listMemory } =
+      useCRM(),
+    saved = listMemory.current[type] || {},
     [courseImport, setCourseImport] = useState(false),
-    [board, setBoard] = useState(false),
-    [query, Q] = useState(''),
-    [filter, F] = useState(initial),
+    [board, setBoard] = useState(saved.board || false),
+    [query, Q] = useState(saved.query || ''),
+    [filter, F] = useState(saved.filter ?? initial),
     [tab, T] = useState('Messages'),
-    [facets, FAC] = useState({}),
+    [facets, FAC] = useState(saved.facets || {}),
+    [more, setMore] = useState(Object.values(saved.facets || {}).some(Boolean)),
+    [limit, setLimit] = useState(saved.limit || pageSize),
     [template, K] = useState('acknowledgement'),
     [payRun, PR] = useState(false)
+  useEffect(() => {
+    listMemory.current[type] = { board, query, filter, facets, limit }
+  }, [type, board, query, filter, facets, limit])
+  const now = today(),
+    special = {
+      Stalled: (r) => isStalled(r),
+      Offered: (r) => hasOffer(r),
+      Unassigned: (r) => !r.owner && r.status !== 'Done',
+      Overdue: (r) => r.status !== 'Done' && r.due && r.due < now,
+      'Due today': (r) => r.status !== 'Done' && r.due === now,
+      'My work': (r) => r.owner === actor.email && r.status !== 'Done',
+    }
   const preview =
     type === 'messages' &&
     tab === 'Templates' &&
@@ -160,18 +215,17 @@ export function RecordList({ type, initial = '' }) {
           search &&
           Object.entries(facets).every(([k, v]) => !v || r[k] === v) &&
           (!filter ||
-            (filter === 'Stalled' && isStalled(r)) ||
-            (filter === 'Offered' && hasOffer(r)) ||
-            (filter === 'Unassigned' && !r.owner) ||
-            (filter === 'Overdue' &&
-              r.status !== 'Done' &&
-              r.due &&
-              r.due < new Date().toISOString().slice(0, 10)) ||
+            (Object.hasOwn(special, filter) && special[filter](r)) ||
             r.stage === filter ||
             r.status === filter)
         )
       })
-      .sort((a, b) => (b.updated || b.created).localeCompare(a.updated || a.created))
+      .sort((a, b) =>
+        type === 'tasks'
+          ? (a.status === 'Done') - (b.status === 'Done') ||
+            String(a.due || '9').localeCompare(String(b.due || '9'))
+          : (b.updated || b.created).localeCompare(a.updated || a.created),
+      )
   const canCreate =
     allowed(
       {
@@ -193,7 +247,32 @@ export function RecordList({ type, initial = '' }) {
       data.employees.some((e) => e.manager === actor.email))
   const opts = [...new Set(raw.map((r) => r.stage || r.status).filter(Boolean))]
   if (type === 'cases') opts.push('Unassigned', 'Offered', 'Stalled')
-  if (type === 'tasks') opts.push('Overdue')
+  if (type === 'tasks') opts.push('My work', 'Overdue', 'Due today', 'Unassigned')
+  const views =
+    type === 'cases'
+      ? ['Unassigned', 'Stalled', 'Offered']
+      : type === 'tasks'
+        ? ['My work', 'Overdue', 'Due today', 'Unassigned']
+        : type === 'leads'
+          ? ['New', 'Ready to apply', 'Applied']
+          : []
+  const tally = (view) =>
+    raw.filter((r) => (special[view] ? special[view](r) : r.status === view)).length
+  const facetKeys =
+    {
+      cases: ['intake', 'campus', 'route', 'owner'],
+      tasks: ['owner', 'due'],
+      attendance: ['employeeName', 'date'],
+      payroll: ['month', 'employeeName'],
+    }[type] || []
+  const active = Object.entries(facets).filter(([, v]) => v),
+    narrowed = !!(query || filter || active.length)
+  const clear = () => {
+    Q('')
+    F('')
+    FAC({})
+  }
+  const shown = rows.slice(0, limit)
   async function bankExport() {
     try {
       await run({ type: 'payroll', op: 'bankExport' })
@@ -207,14 +286,16 @@ export function RecordList({ type, initial = '' }) {
       ])
       notify('Bank transfer file exported')
     } catch (e) {
-      notify(e.message)
+      notify(e)
     }
   }
-  const display = (k, v) =>
+  const display = (k, v, r) =>
     k === 'grants' ? (
       v?.length + ' permissions'
     ) : k === 'status' ? (
       <Badge value={v} />
+    ) : k === 'due' ? (
+      <Due value={v} done={r?.status === 'Done' || (type === 'leads' && !!r?.closed)} />
     ) : k === 'org' ? (
       v === internal ? (
         'Hallbridge'
@@ -225,7 +306,7 @@ export function RecordList({ type, initial = '' }) {
       data.members.find((m) => m.id === v)?.name || v
     ) : k === 'roleId' ? (
       baseRoles.find((x) => x[0] === v)?.[1] || data.roles.find((r) => r.id === v)?.name || v
-    ) : ['created', 'updated', 'due', 'date'].includes(k) ? (
+    ) : ['created', 'updated', 'date', 'nextRun'].includes(k) ? (
       date(v)
     ) : (
       v
@@ -249,69 +330,77 @@ export function RecordList({ type, initial = '' }) {
             {descriptions[type] || 'Manage ' + titles[type].toLowerCase() + ' in your workspace.'}
           </p>
         </div>
-        {canCreate && forms[type] && (
-          <button className="primary" onClick={() => create(type)}>
-            <Plus size={17} />
-            {type === 'members' ? 'Invite member' : 'New ' + singular[type]}
-          </button>
-        )}
-        {type === 'courses' && allowed('catalogue') && (
-          <button className="secondary" onClick={() => setCourseImport(true)}>
-            Bulk upload courses
-          </button>
-        )}
-        {type === 'courses' && allowed('catalogue') && (
-          <button
-            className="secondary"
-            onClick={() =>
-              form({
-                title: 'Add York St John course',
-                kicker: 'University catalogue',
-                fields: forms.courses,
-                initial: {
-                  ...ysjComputerScience,
-                  intake: 'February 2027',
-                  internationalFee: 'GBP 11,800 for February 2027 entry, without placement',
-                },
-                save: async (d) => {
-                  const id = await command('courses', 'create', d)
-                  open('courses', id)
-                },
-              })
-            }
-          >
-            Use YSJ Computer Science MSc
-          </button>
-        )}
-        {type === 'payroll' && hrCan(actor, type) && (
-          <button className="secondary" onClick={() => PR(true)}>
-            Prepare payroll run
-          </button>
-        )}
-        {type === 'payroll' && hrCan(actor, type) && (
-          <button className="secondary" onClick={bankExport}>
-            <Download size={15} />
-            Bank transfer CSV
-          </button>
-        )}
-        {type === 'messages' && (
-          <button className="primary" onClick={() => compose()}>
-            <Send size={16} />
-            Compose message
-          </button>
-        )}
+        <div className="headact">
+          {canCreate && forms[type] && (
+            <button className="primary" onClick={() => create(type)}>
+              <Plus size={17} />
+              {type === 'members' ? 'Invite member' : 'New ' + singular[type]}
+            </button>
+          )}
+          {type === 'courses' && allowed('catalogue') && (
+            <button className="secondary" onClick={() => setCourseImport(true)}>
+              Bulk upload courses
+            </button>
+          )}
+          {type === 'courses' && allowed('catalogue') && (
+            <button
+              className="secondary"
+              onClick={() =>
+                form({
+                  title: 'Add York St John course',
+                  kicker: 'University catalogue',
+                  fields: forms.courses,
+                  initial: {
+                    ...ysjComputerScience,
+                    intake: 'February 2027',
+                    internationalFee: 'GBP 11,800 for February 2027 entry, without placement',
+                  },
+                  save: async (d) => {
+                    const id = await command('courses', 'create', d)
+                    open('courses', id)
+                  },
+                })
+              }
+            >
+              Use YSJ Computer Science MSc
+            </button>
+          )}
+          {type === 'payroll' && hrCan(actor, type) && (
+            <button className="secondary" onClick={() => PR(true)}>
+              Prepare payroll run
+            </button>
+          )}
+          {type === 'payroll' && hrCan(actor, type) && (
+            <button className="secondary" onClick={bankExport}>
+              <Download size={15} />
+              Bank transfer CSV
+            </button>
+          )}
+          {type === 'messages' && (
+            <button className="primary" onClick={() => compose()}>
+              <Send size={16} />
+              Compose message
+            </button>
+          )}
+        </div>
       </div>
       {courseImport && <CourseImport close={() => setCourseImport(false)} />}
       {payRun && <PayrollRun close={() => PR(false)} />}
       {type === 'messages' && (
         <div className="tabs">
           {['Messages', 'Templates'].map((t) => (
-            <button className={t === tab ? 'on' : ''} key={t} onClick={() => T(t)}>
+            <button
+              className={t === tab ? 'on' : ''}
+              aria-pressed={t === tab}
+              key={t}
+              onClick={() => T(t)}
+            >
               {t}
             </button>
           ))}
           {actor.org === internal && (
             <button
+              className="tabaction"
               onClick={() =>
                 form({
                   title: 'Log incoming message',
@@ -333,7 +422,7 @@ export function RecordList({ type, initial = '' }) {
         </div>
       )}
       {type === 'members' && (
-        <details className="card pad">
+        <details className="card pad helpcard">
           <summary>How to invite a colleague</summary>
           <ol>
             <li>
@@ -383,11 +472,29 @@ export function RecordList({ type, initial = '' }) {
           </div>
         </section>
       ) : (
-        <section className="card">
+        <section className="card listcard">
+          {views.length > 0 && (
+            <div className="viewchips" role="group" aria-label="Quick views">
+              <button aria-pressed={!filter} onClick={() => F('')}>
+                All <em>{raw.length}</em>
+              </button>
+              {views.map((view) => (
+                <button
+                  key={view}
+                  className={view === 'Overdue' && tally(view) ? 'urgent' : ''}
+                  aria-pressed={filter === view}
+                  onClick={() => F(filter === view ? '' : view)}
+                >
+                  {view} <em>{tally(view)}</em>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="toolbar">
             <label className="search">
-              <Search size={16} />
+              <Search size={17} />
               <input
+                type="search"
                 aria-label="Search records"
                 placeholder={'Search ' + titles[type].toLowerCase() + '…'}
                 value={query}
@@ -401,23 +508,40 @@ export function RecordList({ type, initial = '' }) {
                 onChange={(e) => F(e.target.value)}
               >
                 <option value="">All {type === 'cases' ? 'stages' : 'statuses'}</option>
-                {opts.map((k) => (
+                {[...new Set(opts)].map((k) => (
                   <option key={k}>{k}</option>
                 ))}
               </select>
             )}
-            <small>{rows.length} records</small>
+            {facetKeys.length > 0 && (
+              <button
+                className={'secondary filtertoggle' + (active.length ? ' on' : '')}
+                aria-expanded={more}
+                onClick={() => setMore(!more)}
+              >
+                <SlidersHorizontal size={15} />
+                Filters{active.length > 0 && <em>{active.length}</em>}
+              </button>
+            )}
+            {type === 'cases' && (
+              <div className="segmented" role="group" aria-label="Layout">
+                <button aria-pressed={!board} onClick={() => setBoard(false)}>
+                  List
+                </button>
+                <button aria-pressed={board} onClick={() => setBoard(true)}>
+                  Stage board
+                </button>
+              </div>
+            )}
+            <small role="status">
+              {rows.length === raw.length
+                ? rows.length + ' records'
+                : rows.length + ' of ' + raw.length}
+            </small>
           </div>
-          {['cases', 'tasks', 'payroll', 'attendance'].includes(type) && (
+          {facetKeys.length > 0 && more && (
             <div className="facetbar">
-              {(type === 'cases'
-                ? ['intake', 'campus', 'route', 'owner']
-                : type === 'tasks'
-                  ? ['owner', 'due']
-                  : type === 'attendance'
-                    ? ['employeeName', 'date']
-                    : ['month', 'employeeName']
-              ).map((k) => (
+              {facetKeys.map((k) => (
                 <label key={k}>
                   {human(k)}
                   <select
@@ -428,7 +552,7 @@ export function RecordList({ type, initial = '' }) {
                     <option value="">All</option>
                     {[...new Set(raw.map((r) => r[k]).filter(Boolean))].sort().map((v) => (
                       <option key={v} value={v}>
-                        {k === 'owner' ? data.members.find((m) => m.id === v)?.name || v : v}
+                        {present(k, v, data.members)}
                       </option>
                     ))}
                   </select>
@@ -436,25 +560,40 @@ export function RecordList({ type, initial = '' }) {
               ))}
             </div>
           )}
+          {narrowed && (
+            <div className="filterstate">
+              {[
+                query && ['“' + query + '”', () => Q('')],
+                filter && [filter, () => F('')],
+                ...active.map(([k, v]) => [
+                  human(k) + ' · ' + present(k, v, data.members),
+                  () => FAC({ ...facets, [k]: '' }),
+                ]),
+              ]
+                .filter(Boolean)
+                .map(([name, remove]) => (
+                  <button key={name} title="Remove this filter" onClick={remove}>
+                    {name} <span aria-hidden="true">×</span>
+                  </button>
+                ))}
+              <button className="link" onClick={clear}>
+                Clear filters
+              </button>
+            </div>
+          )}
           {type === 'cases' ? (
-            <>
-              <div className="tabs">
-                <button className={!board ? 'on' : ''} onClick={() => setBoard(false)}>
-                  List
-                </button>
-                <button className={board ? 'on' : ''} onClick={() => setBoard(true)}>
-                  Stage board
-                </button>
-              </div>
-              {board ? <JourneyBoard rows={rows} /> : <CaseTable rows={rows} />}
-            </>
+            board ? (
+              <JourneyBoard rows={rows} />
+            ) : (
+              <CaseTable rows={shown} />
+            )
           ) : (
             <div className="tablewrap">
-              <table>
+              <table className="recordtable">
                 <thead>
                   <tr>
                     {columns[type].map((k) => (
-                      <th key={k}>{human(k)}</th>
+                      <th key={k}>{heading[k] || human(k)}</th>
                     ))}
                     <th />
                   </tr>
@@ -463,7 +602,7 @@ export function RecordList({ type, initial = '' }) {
                   {rows.map((r) => (
                     <tr key={r.id} onClick={() => open(type, r.id)}>
                       {columns[type].map((k, i) => (
-                        <td key={k}>
+                        <td key={k} data-label={heading[k] || human(k)} data-col={k}>
                           {i === 0 ? (
                             <button
                               className="rowbtn"
@@ -472,10 +611,10 @@ export function RecordList({ type, initial = '' }) {
                                 open(type, r.id)
                               }}
                             >
-                              {display(k, r[k] || r.text || 'Record')}
+                              {display(k, r[k] || r.text || 'Record', r)}
                             </button>
                           ) : (
-                            display(k, r[k]) || '—'
+                            display(k, r[k], r) || '—'
                           )}
                         </td>
                       ))}
@@ -486,7 +625,25 @@ export function RecordList({ type, initial = '' }) {
                   ))}
                 </tbody>
               </table>
-              {rows.length === 0 && <Empty />}
+              {rows.length === 0 && (
+                <Empty text={narrowed ? undefined : 'Nothing here yet.'}>
+                  {narrowed && (
+                    <button className="secondary" onClick={clear}>
+                      Show all records
+                    </button>
+                  )}
+                </Empty>
+              )}
+            </div>
+          )}
+          {!board && rows.length > limit && (
+            <div className="loadmore">
+              <small>
+                Showing {limit} of {rows.length}
+              </small>
+              <button className="secondary" onClick={() => setLimit(limit + pageSize)}>
+                Show {Math.min(pageSize, rows.length - limit)} more
+              </button>
             </div>
           )}
         </section>
@@ -495,6 +652,7 @@ export function RecordList({ type, initial = '' }) {
   )
 }
 function Values({ r, omit = [] }) {
+  const { data } = useCRM()
   return (
     <dl className="details">
       {Object.entries(r)
@@ -508,11 +666,60 @@ function Values({ r, omit = [] }) {
         )
         .map(([k, v]) => (
           <div key={k}>
-            <dt>{human(k)}</dt>
-            <dd>{String(v)}</dd>
+            <dt>{heading[k] || human(k)}</dt>
+            <dd>{present(k, v, data.members)}</dd>
           </div>
         ))}
     </dl>
+  )
+}
+// Shows what is known and names what is still missing, so gaps are easy to act on.
+function StudentDetails({ r, edit }) {
+  const keys = [
+    'studentId',
+    'email',
+    'phone',
+    'whatsapp',
+    'nationality',
+    'birthDate',
+    'passportNumber',
+    'married',
+    'currentEducation',
+    'destination',
+    'visaRefusal',
+    'preference',
+    'address',
+    'city',
+    'state',
+    'country',
+    'zipCode',
+    'enquiryNotes',
+  ]
+  const missing = keys.filter((k) => !r[k])
+  const editable = ['email', 'phone', 'whatsapp', 'city', 'state', 'preference']
+  return (
+    <section className="panel">
+      <div className="panelhead">
+        <h3>Student details</h3>
+        <small>
+          {keys.length - missing.length} of {keys.length} recorded
+        </small>
+      </div>
+      <Values r={Object.fromEntries(keys.map((k) => [k, r[k]]))} />
+      {missing.length > 0 && (
+        <div className="missingline">
+          <CircleAlert size={16} />
+          <p>
+            <b>Not recorded</b> {missing.map(human).join(', ')}
+          </p>
+          {edit && missing.some((k) => editable.includes(k)) && (
+            <button className="link" onClick={edit}>
+              Add details
+            </button>
+          )}
+        </div>
+      )}
+    </section>
   )
 }
 export function Record({ type, id, close, initialTab = 'Overview' }) {
@@ -567,7 +774,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
   const operations = new Map()
   const choices = []
   let leadAction
-  function add(label, fn) {
+  function add(label, fn, op = '') {
     if (
       type === 'leads' &&
       [
@@ -578,15 +785,37 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
       ].includes(label)
     ) {
       if (!leadAction || label !== 'Update enquiry') {
-        if (leadAction) choices.push(btn(leadAction.label, leadAction.fn))
-        leadAction = { label, fn }
+        if (leadAction) choices.push(leadAction)
+        leadAction = { label, fn, op }
         return
       }
     }
-    choices.push(btn(label, fn))
+    choices.push({ label, fn, op })
+  }
+  if (actor.superAdmin && !r.disposed && ['cases', 'leads'].includes(type)) {
+    const label = type === 'cases' ? 'Override application stage' : 'Override enquiry status'
+    add(
+      label,
+      () =>
+        act(
+          'override',
+          overrideFields(type).map((field) =>
+            field.key === 'target'
+              ? {
+                  ...field,
+                  options: field.options.filter((option) => option !== (r.stage || r.status)),
+                }
+              : field,
+          ),
+          label,
+          {},
+          'Apply override',
+        ),
+      'override',
+    )
   }
   function dl(file) {
-    download(type, id, file).catch((e) => notify(e.message))
+    download(type, id, file).catch((e) => notify(e))
   }
   if (type === 'cases' && allowed('offer') && data.offerTemplates.length)
     add('Prepare offer draft', () =>
@@ -612,13 +841,16 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
       }),
     )
   if (type === 'cases' && r.stage === 'Draft' && allowed('intake'))
-    add('Edit draft', () =>
-      act(
-        'editDraft',
-        forms.cases.filter((f) => f.key !== 'studentId'),
-        'Edit draft',
-        r,
-      ),
+    add(
+      'Edit draft',
+      () =>
+        act(
+          'editDraft',
+          forms.cases.filter((f) => f.key !== 'studentId'),
+          'Edit draft',
+          r,
+        ),
+      'editDraft',
     )
   if (['leads', 'cases'].includes(type) && r.closed && !r.disposed && allowed('retention')) {
     add(r.hold ? 'Release hold' : 'Place on hold', () =>
@@ -678,7 +910,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
             label,
           )
         operations.set(op, perform)
-        add(label, perform)
+        add(label, perform, op)
       }
     }
   if (type === 'leads' && allowed('leads') && !r.caseId && r.status !== 'Closed') {
@@ -715,11 +947,13 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
   const applicationLead =
     type === 'leads' ? r : type === 'cases' ? data.leads.find((l) => l.id === r.leadId) : null
   if (allowed('intake') && appliedEnquiry(applicationLead) && !r.disposed)
-    add(applicationLead.caseId ? 'Add university application' : 'Start application', () =>
-      create('cases', applicationLead.id),
+    add(
+      applicationLead.caseId ? 'Add university application' : 'Start application',
+      () => create('cases', applicationLead.id),
+      'another',
     )
   if (['cases', 'leads', 'agencies'].includes(type) && allowed('messages'))
-    add('Compose message', () => compose(type, r))
+    add('Compose message', () => compose(type, r), 'message')
   if (
     type === 'agencies' &&
     actor.org === internal &&
@@ -1033,7 +1267,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
     : []
   return (
     <Frame
-      wide
+      {...(isStudent ? { record: r } : { wide: true })}
       title={r.name || r.subject || r.employeeName || titles[type]}
       kicker={type === 'cases' ? r.id : titles[type]}
       close={close}
@@ -1055,10 +1289,12 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
         </label>
       )}
       <div className="recordbody">
-        <div className="recordmeta">
-          <Badge value={r.stage || r.status || 'Recorded'} />
-          <small>Updated {date(r.updated || r.created)}</small>
-        </div>
+        {!isStudent && (
+          <div className="recordmeta">
+            <Badge value={r.stage || r.status || 'Recorded'} />
+            <small>Updated {date(r.updated || r.created)}</small>
+          </div>
+        )}
         {['cases', 'leads'].includes(type) && !r.disposed && (
           <ApplicationPath record={r} lead={type === 'leads'} />
         )}
@@ -1083,566 +1319,640 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
           </section>
         )}
         {tabs.length > 1 && (
-          <div className="tabs">
-            {tabs.map((t) => (
-              <button
-                key={t}
-                ref={(el) => {
-                  if (
-                    el &&
-                    t === tab &&
-                    el.parentElement.scrollWidth > el.parentElement.clientWidth
-                  )
-                    el.parentElement.scrollLeft = el.offsetLeft - el.parentElement.offsetLeft - 12
-                }}
-                aria-pressed={t === tab}
-                className={t === tab ? 'on' : ''}
-                onClick={() => T(t)}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            items={tabs}
+            value={tab}
+            label="Student record"
+            change={(t) => {
+              T(t)
+              // Remembered for reloads and the back button without changing the address.
+              history.replaceState({ ...history.state, tab: t }, '')
+            }}
+          />
         )}
-        {tab === 'Overview' && (
-          <>
-            {type === 'cases' ? (
+        <div className={isStudent && tab === 'Overview' ? 'recordsplit' : undefined}>
+          <div className="recordmain">
+            {tab === 'Overview' && (
               <>
-                {!r.disposed && (
-                  <section className="journeycoach">
-                    <small>
-                      {suggested.number ? 'Journey step ' + suggested.number : 'Journey outcome'} ·{' '}
-                      {r.stage}
-                      {actor.org === internal && !r.closed ? ' · ' + teamFor(r.stage) : ''}
-                    </small>
-                    <p>{suggested.text}</p>
-                    {suggested.op === 'documents' ? (
-                      btn('Open checklist', () => T('Documents'))
-                    ) : operations.has(suggested.op) ? (
-                      btn(
-                        suggested.op === 'mock' ? 'Book Mock PCI 1' : 'Continue this step',
-                        operations.get(suggested.op),
-                      )
-                    ) : !suggested.op ? (
-                      btn('View outcome history', () => T('History'))
-                    ) : (
-                      <small>
-                        Next action belongs to a colleague with the relevant permission.
-                      </small>
+                {type === 'cases' ? (
+                  <>
+                    {!r.disposed && (
+                      <section className="journeycoach">
+                        <span className="coachicon">
+                          <ArrowRight size={20} />
+                        </span>
+                        <div>
+                          <small>
+                            {suggested.op ? 'Next step' : 'Outcome'}
+                            {actor.org === internal && !r.closed ? ' · ' + teamFor(r.stage) : ''}
+                          </small>
+                          <p>{suggested.text}</p>
+                          {!!suggested.op &&
+                            suggested.op !== 'documents' &&
+                            !operations.has(suggested.op) && (
+                              <small>
+                                Next action belongs to a colleague with the relevant permission.
+                              </small>
+                            )}
+                        </div>
+                        {suggested.op === 'documents' ? (
+                          <button className="primary" onClick={() => T('Documents')}>
+                            Open checklist
+                          </button>
+                        ) : operations.has(suggested.op) ? (
+                          <button className="primary" onClick={operations.get(suggested.op)}>
+                            {suggested.op === 'mock' ? 'Book Mock PCI 1' : 'Continue this step'}
+                          </button>
+                        ) : !suggested.op ? (
+                          btn('View outcome history', () => T('History'))
+                        ) : null}
+                      </section>
                     )}
-                  </section>
-                )}
-                {!r.disposed && (
-                  <button type="button" className="interview-link" onClick={() => T('Interviews')}>
-                    Interview schedule{' '}
-                    <span>
-                      {hasOffer(r)
-                        ? 'View bookings and feedback'
-                        : 'Starts after a university offer'}
-                    </span>
-                  </button>
-                )}
-                {hasOffer(r) && (
-                  <section className="journeypanel">
-                    <h3>Offer and deposit</h3>
-                    <p>
-                      {r.conditions && !r.conditionsMet
-                        ? 'Outstanding conditions · ' + r.conditions
-                        : 'Offer conditions cleared or none recorded'}
-                    </p>
-                    <p>
-                      {r.tuitionPence > 0 && (
-                        <>
-                          Tuition <b>{money(r.tuitionPence)}</b> ·{' '}
-                        </>
-                      )}
-                      Verified payments <b>{money(paidPence(r))}</b>
-                      {r.tuitionPence > 0 && (
-                        <>
-                          {' '}
-                          · Minimum deposit <b>{money(Math.ceil(r.tuitionPence / 2))}</b> · Balance
-                          to minimum{' '}
-                          <b>{money(Math.max(0, Math.ceil(r.tuitionPence / 2) - paidPence(r)))}</b>
-                        </>
-                      )}
-                    </p>
-                    {r.financeStatus && <p>Financial and TB review · {r.financeStatus}</p>}
-                    {Object.entries(r.checkpoints || {}).map(([label, day]) => (
-                      <p key={label}>
-                        {label} · {day}
+                    {(r.outstandingInfo || []).map((request, i) => (
+                      <p className="notice warn" key={i}>
+                        <CircleAlert size={16} />
+                        <span>{request}</span>
                       </p>
                     ))}
-                  </section>
-                )}
-                {(r.outstandingInfo || []).map((request, i) => (
-                  <p className="notice" key={i}>
-                    {request}
-                  </p>
-                ))}
-                <div className="casebanner">
-                  <GraduationIcon />
-                  <div>
-                    <b>{r.course}</b>
-                    <small>
-                      {r.university && r.university + ' · '}
-                      {r.campus} · {r.level} · {r.intake}
-                    </small>
-                  </div>
-                </div>
-                <div className="nextbox">
-                  <div>
-                    <small>Next action</small>
-                    <b>{r.next || 'Review application'}</b>
-                  </div>
-                  <div>
-                    <small>Assigned officer</small>
-                    <b>
-                      {data.members.find((m) => m.id === r.owner)?.name || r.owner || 'Unassigned'}
-                    </b>
-                  </div>
-                  <div>
-                    <small>Due date</small>
-                    <b>{date(r.due)}</b>
-                  </div>
-                </div>
-                <h3>Student details</h3>
-                <Values
-                  r={Object.fromEntries(
-                    [
-                      'studentId',
-                      'email',
-                      'phone',
-                      'whatsapp',
-                      'address',
-                      'country',
-                      'state',
-                      'city',
-                      'zipCode',
-                      'passportNumber',
-                      'married',
-                      'nationality',
-                      'birthDate',
-                      'currentEducation',
-                      'destination',
-                      'visaRefusal',
-                      'enquiryNotes',
-                      'preference',
-                    ].map((k) => [k, r[k] || '—']),
-                  )}
-                />
-                <h3>Application details</h3>
-                <Values
-                  r={{
-                    route: r.route,
-                    agency: data.agencies.find((g) => g.id === r.org)?.name || 'Direct',
-                    source: r.source || r.route,
-                    originalCounsellor: r.counsellor || '',
-                    submitted: r.submitted ? date(r.submitted) : 'Draft',
-                    conditions: r.conditions || '',
-                    retentionHold: r.hold ? 'Active' : '',
-                  }}
-                />
-              </>
-            ) : (
-              <Values r={r} />
-            )}
-            {r.payload && (
-              <>
-                <h3>Requested change</h3>
-                <Values r={r.payload} />
-                {r.payload.file && btn('Download supporting evidence', () => dl(r.payload.file))}
-              </>
-            )}
-            {r.payHistory?.length > 0 && (
-              <>
-                <h3>Salary history</h3>
-                {r.payHistory.map((h, i) => (
-                  <Values key={i} r={h} />
-                ))}
-              </>
-            )}
-            {r.grants && (
-              <div className="chips">
-                {r.grants.map((p) => (
-                  <span key={p}>{rights[p]}</span>
-                ))}
-              </div>
-            )}
-            {type === 'leads' &&
-              data.cases
-                .filter((c) => c.leadId === r.id && !c.disposed)
-                .map((c) => (
-                  <button key={c.id} onClick={() => open('cases', c.id)}>
-                    {[c.university, c.course, c.intake, c.stage].filter(Boolean).join(' · ')}
-                  </button>
-                ))}
-            {type !== 'leads' &&
-              r.caseId &&
-              data.cases.some((a) => a.id === r.caseId) &&
-              btn('Open linked application', () => open('cases', r.caseId))}
-            {r.file && btn('Download ' + r.file.name, () => dl(r.file))}
-            {r.checklist?.map((x, i) => (
-              <label className="checkitem" key={i}>
-                <input
-                  type="checkbox"
-                  checked={x.done}
-                  onChange={() =>
-                    command(type, 'check', { index: i }, r).catch((e) => notify(e.message))
-                  }
-                />
-                {x.label}
-              </label>
-            ))}
-            {type === 'messages' &&
-              data.messages
-                .filter((m) => m.parent === id)
-                .map((m) => (
-                  <button className="listline" key={m.id} onClick={() => open('messages', m.id)}>
-                    <span>
-                      {m.actor}
-                      <small>{m.text}</small>
-                    </span>
-                  </button>
-                ))}
-            {type === 'messages' && r.html && (
-              <iframe className="preview" title="Email content" sandbox="" srcDoc={r.html} />
-            )}
-            {type !== 'cases' && r.history?.length > 0 && <Timeline items={r.history} />}
-            {type === 'agencies' && linked.length > 0 && (
-              <>
-                <h3>Agency communications</h3>
-                {linked.map((m) => (
-                  <button className="listline" key={m.id} onClick={() => open('messages', m.id)}>
-                    {m.subject || m.text}
-                    <Badge value={m.status} />
-                  </button>
-                ))}
-              </>
-            )}
-          </>
-        )}
-        {tab === 'Interviews' && (
-          <section className="interview-desk">
-            <h2>Interview schedule</h2>
-            <InterviewHandoff record={r} />
-            {['mock', 'mockTwo', 'formalBooking', 'resit', 'pci', 'retest']
-              .filter((op) => operations.has(op))
-              .map((op) => btn(actions[op].label, operations.get(op)))}
-            <h3>Interview history</h3>
-            {r.history?.some(
-              (e) => e.appointment || e.feedback || e.action === actions.pci.label,
-            ) ? (
-              <Timeline
-                items={r.history.filter(
-                  (e) => e.appointment || e.feedback || e.action === actions.pci.label,
-                )}
-              />
-            ) : (
-              <p>No interviews recorded yet.</p>
-            )}
-          </section>
-        )}
-        {isStudent && (
-          <div className="document-library" hidden={tab !== 'Documents'}>
-            <DocumentIntake record={r} submit={operations.get('submit')} />
-            <h3>Document checklist</h3>
-            <details className="desk-guidance">
-              <summary>University and visa guidance</summary>
-              <p className="notice">
-                Use the applicant’s qualifications and individual UKVI checklist to determine which
-                evidence applies.{' '}
-                <a href={sources.admissions} target="_blank" rel="noreferrer">
-                  University guidance
-                </a>{' '}
-                ·{' '}
-                <a href={sources.visa} target="_blank" rel="noreferrer">
-                  UK Student visa guidance
-                </a>
-              </p>
-            </details>
-            {[
-              ['Admission requirements', r.required],
-              ['Visa requirements', r.visaRequired || []],
-              ['Final qualifications for CAS', r.casRequired || []],
-              [
-                'Offer conditions and pre-CAS evidence',
-                hasOffer(r)
-                  ? [
-                      'Offer condition documents',
-                      ...financeEvidence.filter((k) => !r.visaRequired?.includes(k)),
-                    ]
-                  : [],
-              ],
-              [
-                'Additional admissions evidence',
-                admissionsDocuments.filter(
-                  (k) => !r.required.includes(k) && !r.casRequired?.includes(k),
-                ),
-              ],
-              [
-                'Additional visa evidence',
-                visaDocuments.filter(
-                  (k) =>
-                    !r.visaRequired?.includes(k) && !(hasOffer(r) && financeEvidence.includes(k)),
-                ),
-              ],
-              [
-                'Previously recorded evidence',
-                Object.keys(r.docs).filter(
-                  (k) =>
-                    !admissionsDocuments.includes(k) &&
-                    !visaDocuments.includes(k) &&
-                    !(
-                      hasOffer(r) && ['Offer condition documents', ...financeEvidence].includes(k)
-                    ) &&
-                    !r.required.includes(k),
-                ),
-              ],
-            ].map(([title, items], i) =>
-              items.length || (i === 1 && r.stage !== 'Draft') ? (
-                <details key={title} open={i < 2}>
-                  <summary>
-                    {title} ({items.length})
-                  </summary>
-                  {i === 1 && (
-                    <p className="notice">
-                      {r.visaRequired
-                        ? 'Passport evidence is reused from admissions.'
-                        : 'An officer can set visa requirements after the offer.'}{' '}
-                      The CAS reference and statement are recorded in the CAS step.
-                    </p>
-                  )}
-                  {items.map((k) => (
-                    <div className="docrow" key={k}>
-                      <FileText size={19} />
+                    <div className="nextbox">
                       <div>
-                        <b>{k}</b>
-                        <small>
-                          {['Statement of purpose', 'Offer condition documents'].includes(k)
-                            ? 'Specific to this university application.'
-                            : 'Shared across this student’s applications in this workspace.'}
-                        </small>
-                        {guidance[k] && <small>{guidance[k]}</small>}
-                        <small>
-                          {r.required.includes(k)
-                            ? 'Required for admission'
-                            : r.casRequired?.includes(k)
-                              ? 'Required for CAS'
-                              : r.visaRequired?.includes(k)
-                                ? 'Required for visa'
-                                : 'Supporting evidence'}
-                          {r.docs[k]?.reason ? ' · ' + r.docs[k].reason : ''}
-                        </small>
-                        {r.docs[k]?.versions.map((v, i) => (
-                          <button
-                            className="link"
-                            key={i}
-                            disabled={!v.file}
-                            onClick={() => dl(v.file)}
-                          >
-                            Version {i + 1} · {v.file?.name || 'Restricted file'}
-                            <Download size={12} />
-                          </button>
-                        ))}
+                        <small>Next action</small>
+                        <b>{r.next || 'Review application'}</b>
                       </div>
-                      <Badge value={r.docs[k]?.status || 'Missing'} />
-                      {allowed('upload') && (
-                        <button
-                          className="link"
-                          aria-label={'Upload ' + k}
-                          onClick={() =>
-                            act(
-                              'upload',
-                              documentFields(actions.upload.fields, r),
-                              'Upload document',
-                              { document: k },
-                              'Save file',
-                            )
-                          }
-                        >
-                          Upload
+                      <div>
+                        <small>Assigned officer</small>
+                        <b>
+                          {data.members.find((m) => m.id === r.owner)?.name ||
+                            r.owner ||
+                            'Unassigned'}
+                        </b>
+                      </div>
+                      <div>
+                        <small>Due date</small>
+                        <b>
+                          <Due value={r.due} done={!!r.closed} />
+                        </b>
+                      </div>
+                    </div>
+                    {hasOffer(r) && (
+                      <section className="panel offerpanel">
+                        <h3>Offer and deposit</h3>
+                        <p>
+                          {r.conditions && !r.conditionsMet
+                            ? 'Outstanding conditions · ' + r.conditions
+                            : 'Offer conditions cleared or none recorded'}
+                        </p>
+                        <p>
+                          {r.tuitionPence > 0 && (
+                            <>
+                              Tuition <b>{money(r.tuitionPence)}</b> ·{' '}
+                            </>
+                          )}
+                          Verified payments <b>{money(paidPence(r))}</b>
+                          {r.tuitionPence > 0 && (
+                            <>
+                              {' '}
+                              · Minimum deposit <b>{money(Math.ceil(r.tuitionPence / 2))}</b> ·
+                              Balance to minimum{' '}
+                              <b>
+                                {money(Math.max(0, Math.ceil(r.tuitionPence / 2) - paidPence(r)))}
+                              </b>
+                            </>
+                          )}
+                        </p>
+                        {r.financeStatus && <p>Financial and TB review · {r.financeStatus}</p>}
+                        {r.tuitionPence > 0 && (
+                          <div className="formmeter" aria-hidden="true">
+                            <i
+                              style={{
+                                width:
+                                  Math.min(
+                                    100,
+                                    (100 * paidPence(r)) / Math.ceil(r.tuitionPence / 2),
+                                  ) + '%',
+                              }}
+                            />
+                          </div>
+                        )}
+                        {Object.entries(r.checkpoints || {}).map(([label, day]) => (
+                          <p key={label}>
+                            {label} · {date(day)}
+                          </p>
+                        ))}
+                      </section>
+                    )}
+                    {!r.disposed && (
+                      <button
+                        type="button"
+                        className="interview-link"
+                        onClick={() => T('Interviews')}
+                      >
+                        Interview schedule{' '}
+                        <span>
+                          {hasOffer(r)
+                            ? 'View bookings and feedback'
+                            : 'Starts after a university offer'}
+                        </span>
+                        <ChevronRight size={16} />
+                      </button>
+                    )}
+                    <StudentDetails r={r} edit={choices.find((c) => c.op === 'editDraft')?.fn} />
+                    <section className="panel">
+                      <h3>Application details</h3>
+                      <Values
+                        r={{
+                          route: r.route,
+                          agency: data.agencies.find((g) => g.id === r.org)?.name || 'Direct',
+                          source: r.source || r.route,
+                          originalCounsellor: r.counsellor || '',
+                          submitted: r.submitted ? date(r.submitted) : 'Draft',
+                          conditions: r.conditions || '',
+                          retentionHold: r.hold ? 'Active' : '',
+                        }}
+                      />
+                    </section>
+                  </>
+                ) : (
+                  <Values r={r} />
+                )}
+                {r.payload && (
+                  <>
+                    <h3>Requested change</h3>
+                    <Values r={r.payload} />
+                    {r.payload.file &&
+                      btn('Download supporting evidence', () => dl(r.payload.file))}
+                  </>
+                )}
+                {r.payHistory?.length > 0 && (
+                  <>
+                    <h3>Salary history</h3>
+                    {r.payHistory.map((h, i) => (
+                      <Values key={i} r={h} />
+                    ))}
+                  </>
+                )}
+                {r.grants && (
+                  <div className="chips">
+                    {r.grants.map((p) => (
+                      <span key={p}>{rights[p]}</span>
+                    ))}
+                  </div>
+                )}
+                {type === 'leads' &&
+                  data.cases
+                    .filter((c) => c.leadId === r.id && !c.disposed)
+                    .map((c) => (
+                      <button className="listline" key={c.id} onClick={() => open('cases', c.id)}>
+                        <span>
+                          {[c.course, c.intake].filter(Boolean).join(' · ')}
+                          <small>{c.university}</small>
+                        </span>
+                        <Badge value={c.stage} />
+                      </button>
+                    ))}
+                {type !== 'leads' &&
+                  r.caseId &&
+                  data.cases.some((a) => a.id === r.caseId) &&
+                  btn('Open linked application', () => open('cases', r.caseId))}
+                {r.file && btn('Download ' + r.file.name, () => dl(r.file))}
+                {r.checklist?.map((x, i) => (
+                  <label className="checkitem" key={i}>
+                    <input
+                      type="checkbox"
+                      checked={x.done}
+                      onChange={() =>
+                        command(type, 'check', { index: i }, r).catch((e) => notify(e))
+                      }
+                    />
+                    {x.label}
+                  </label>
+                ))}
+                {type === 'messages' &&
+                  data.messages
+                    .filter((m) => m.parent === id)
+                    .map((m) => (
+                      <button
+                        className="listline"
+                        key={m.id}
+                        onClick={() => open('messages', m.id)}
+                      >
+                        <span>
+                          {m.actor}
+                          <small>{m.text}</small>
+                        </span>
+                      </button>
+                    ))}
+                {type === 'messages' && r.html && (
+                  <iframe className="preview" title="Email content" sandbox="" srcDoc={r.html} />
+                )}
+                {type !== 'cases' && r.history?.length > 0 && <Timeline items={r.history} />}
+                {type === 'agencies' && linked.length > 0 && (
+                  <>
+                    <h3>Agency communications</h3>
+                    {linked.map((m) => (
+                      <button
+                        className="listline"
+                        key={m.id}
+                        onClick={() => open('messages', m.id)}
+                      >
+                        {m.subject || m.text}
+                        <Badge value={m.status} />
+                      </button>
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+            {tab === 'Interviews' && (
+              <section className="interview-desk">
+                <h2>Interview schedule</h2>
+                <InterviewHandoff record={r} />
+                {['mock', 'mockTwo', 'formalBooking', 'resit', 'pci', 'retest']
+                  .filter((op) => operations.has(op))
+                  .map((op) => btn(actions[op].label, operations.get(op)))}
+                <h3>Interview history</h3>
+                {r.history?.some(
+                  (e) => e.appointment || e.feedback || e.action === actions.pci.label,
+                ) ? (
+                  <Timeline
+                    items={r.history.filter(
+                      (e) => e.appointment || e.feedback || e.action === actions.pci.label,
+                    )}
+                  />
+                ) : (
+                  <p>No interviews recorded yet.</p>
+                )}
+              </section>
+            )}
+            {isStudent && (
+              <div className="document-library" hidden={tab !== 'Documents'}>
+                <DocumentIntake record={r} submit={operations.get('submit')} />
+                <h3>Document checklist</h3>
+                <details className="desk-guidance">
+                  <summary>University and visa guidance</summary>
+                  <p className="notice">
+                    Use the applicant’s qualifications and individual UKVI checklist to determine
+                    which evidence applies.{' '}
+                    <a href={sources.admissions} target="_blank" rel="noreferrer">
+                      University guidance
+                    </a>{' '}
+                    ·{' '}
+                    <a href={sources.visa} target="_blank" rel="noreferrer">
+                      UK Student visa guidance
+                    </a>
+                  </p>
+                </details>
+                {[
+                  ['Admission requirements', r.required],
+                  ['Visa requirements', r.visaRequired || []],
+                  ['Final qualifications for CAS', r.casRequired || []],
+                  [
+                    'Offer conditions and pre-CAS evidence',
+                    hasOffer(r)
+                      ? [
+                          'Offer condition documents',
+                          ...financeEvidence.filter((k) => !r.visaRequired?.includes(k)),
+                        ]
+                      : [],
+                  ],
+                  [
+                    'Additional admissions evidence',
+                    admissionsDocuments.filter(
+                      (k) => !r.required.includes(k) && !r.casRequired?.includes(k),
+                    ),
+                  ],
+                  [
+                    'Additional visa evidence',
+                    visaDocuments.filter(
+                      (k) =>
+                        !r.visaRequired?.includes(k) &&
+                        !(hasOffer(r) && financeEvidence.includes(k)),
+                    ),
+                  ],
+                  [
+                    'Previously recorded evidence',
+                    Object.keys(r.docs).filter(
+                      (k) =>
+                        !admissionsDocuments.includes(k) &&
+                        !visaDocuments.includes(k) &&
+                        !(
+                          hasOffer(r) &&
+                          ['Offer condition documents', ...financeEvidence].includes(k)
+                        ) &&
+                        !r.required.includes(k),
+                    ),
+                  ],
+                ].map(([title, items], i) =>
+                  items.length || (i === 1 && r.stage !== 'Draft') ? (
+                    <details key={title} open={i < 2}>
+                      <summary>
+                        {title} ({items.length})
+                      </summary>
+                      {i === 1 && (
+                        <p className="notice">
+                          {r.visaRequired
+                            ? 'Passport evidence is reused from admissions.'
+                            : 'An officer can set visa requirements after the offer.'}{' '}
+                          The CAS reference and statement are recorded in the CAS step.
+                        </p>
+                      )}
+                      {items.map((k) => (
+                        <div className="docrow" key={k}>
+                          <FileText size={19} />
+                          <div>
+                            <b>{k}</b>
+                            <small>
+                              {['Statement of purpose', 'Offer condition documents'].includes(k)
+                                ? 'Specific to this university application.'
+                                : 'Shared across this student’s applications in this workspace.'}
+                            </small>
+                            {guidance[k] && <small>{guidance[k]}</small>}
+                            <small>
+                              {r.required.includes(k)
+                                ? 'Required for admission'
+                                : r.casRequired?.includes(k)
+                                  ? 'Required for CAS'
+                                  : r.visaRequired?.includes(k)
+                                    ? 'Required for visa'
+                                    : 'Supporting evidence'}
+                              {r.docs[k]?.reason ? ' · ' + r.docs[k].reason : ''}
+                            </small>
+                            {r.docs[k]?.versions.map((v, i) => (
+                              <button
+                                className="link"
+                                key={i}
+                                disabled={!v.file}
+                                onClick={() => dl(v.file)}
+                              >
+                                Version {i + 1} · {v.file?.name || 'Restricted file'}
+                                <Download size={12} />
+                              </button>
+                            ))}
+                          </div>
+                          <Badge value={r.docs[k]?.status || 'Missing'} />
+                          {allowed('upload') && (
+                            <button
+                              className="link"
+                              aria-label={'Upload ' + k}
+                              onClick={() =>
+                                act(
+                                  'upload',
+                                  documentFields(actions.upload.fields, r),
+                                  'Upload document',
+                                  { document: k },
+                                  'Save file',
+                                )
+                              }
+                            >
+                              Upload
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </details>
+                  ) : null,
+                )}
+                <h3>University and visa correspondence</h3>
+                {allowed('progress') &&
+                  operations.has('visaChecklist') &&
+                  btn('Set visa document requirements', operations.get('visaChecklist'))}
+                {r.history
+                  .filter((e) =>
+                    [
+                      'Upload university offer letter',
+                      'Issue conditional offer',
+                      'Issue revised offer',
+                      'Issue unconditional offer',
+                      'Upload CAS letter',
+                      'Record payment',
+                      'Record CAS',
+                      'Record visa outcome',
+                    ].includes(e.action),
+                  )
+                  .map((e, i) => (
+                    <div key={i} className="docrow">
+                      <div>
+                        <b>{e.action}</b>
+                        <small>
+                          {e.reference || e.result || ''} · {date(e.at)}
+                        </small>
+                      </div>
+                      {e.file && (
+                        <button className="link" onClick={() => dl(e.file, e)}>
+                          {e.file.name}
+                          <Download size={12} />
                         </button>
                       )}
                     </div>
                   ))}
-                </details>
-              ) : null,
+              </div>
             )}
-            <h3>University and visa correspondence</h3>
-            {allowed('progress') &&
-              operations.has('visaChecklist') &&
-              btn('Set visa document requirements', operations.get('visaChecklist'))}
-            {r.history
-              .filter((e) =>
-                [
-                  'Upload university offer letter',
-                  'Issue conditional offer',
-                  'Issue revised offer',
-                  'Issue unconditional offer',
-                  'Upload CAS letter',
-                  'Record payment',
-                  'Record CAS',
-                  'Record visa outcome',
-                ].includes(e.action),
-              )
-              .map((e, i) => (
-                <div key={i} className="docrow">
-                  <div>
-                    <b>{e.action}</b>
-                    <small>
-                      {e.reference || e.result || ''} · {date(e.at)}
-                    </small>
-                  </div>
-                  {e.file && (
-                    <button className="link" onClick={() => dl(e.file, e)}>
-                      {e.file.name}
-                      <Download size={12} />
+            {tab === 'Stages' && (
+              <section>
+                <h3>Application stages</h3>
+                <StageMap
+                  record={r}
+                  stages={[
+                    ...new Set([
+                      ...stages,
+                      ...Object.values(actions).flatMap((a) => [
+                        ...(a.from || []),
+                        ...(a.to ? [a.to] : []),
+                      ]),
+                      'Visa refused',
+                      'Visa withdrawn',
+                      'Did not enrol',
+                      ...(r.history || []).map((e) => e.stage).filter(Boolean),
+                      r.stage,
+                    ]),
+                  ]}
+                />
+              </section>
+            )}
+            {tab === 'Tasks' && (
+              <section>
+                <h3>Linked tasks</h3>
+                {btn('Add student task', () =>
+                  form({
+                    title: 'Add student task',
+                    fields: forms.tasks.filter((f) => f.key !== 'caseId'),
+                    initial: { owner: actor.email },
+                    save: (d) => command('tasks', 'create', { ...d, caseId: id }),
+                  }),
+                )}
+                {tasks.map((t) => (
+                  <button className="listline" key={t.id} onClick={() => open('tasks', t.id)}>
+                    <span>
+                      {t.name}
+                      <small>
+                        <Due value={t.due} done={t.status === 'Done'} />
+                      </small>
+                    </span>
+                    <Badge value={t.status} />
+                  </button>
+                ))}
+                {!tasks.length && <Empty text="No linked tasks." />}
+              </section>
+            )}
+            {tab === 'History' && (
+              <section>
+                <h3>Student history</h3>
+                <Timeline
+                  items={studentHistory(applications, data)}
+                  dl={(file, e) =>
+                    download('cases', e.application || id, file).catch((err) => notify(err))
+                  }
+                />
+              </section>
+            )}
+            {tab === 'Reviews' &&
+              ['approvals', 'flags'].map((t) =>
+                data[t]
+                  .filter((x) => x.reference === id)
+                  .map((x) => (
+                    <button className="listline" key={x.id} onClick={() => open(t, x.id)}>
+                      {x.name || human(x.operation || t)}
+                      <Badge value={x.status} />
                     </button>
-                  )}
-                </div>
+                  )),
+              )}
+            {tab === 'Admission estimate' && <AdmissionEstimate record={r} />}
+            {tab === 'Internal notes' && <StageThreads record={r} notes={notes} />}
+            {tab === 'Application chat' && (
+              <ApplicationChatRoom
+                key={r.id}
+                org={r.org}
+                name={r.name + ' · ' + r.id}
+                admin={chatAdmin(actor)}
+                app={r}
+                actor={actor}
+              />
+            )}
+            {tab === 'Communications' && btn('Compose message', () => compose(type, r))}
+            {tab === 'Communications' &&
+              (linked.length ? (
+                linked.map((m) => (
+                  <button key={m.id} className="listline" onClick={() => open('messages', m.id)}>
+                    {m.subject || m.text}
+                    <Badge value={m.status} />
+                  </button>
+                ))
+              ) : (
+                <Empty text="No shared messages yet." />
               ))}
           </div>
-        )}
-        {tab === 'Stages' && (
-          <section>
-            <h3>Application stages</h3>
-            <ul className="stagepath">
-              {[
-                ...new Set([
-                  ...stages,
-                  ...Object.values(actions).flatMap((a) => [
-                    ...(a.from || []),
-                    ...(a.to ? [a.to] : []),
-                  ]),
-                  'Visa refused',
-                  'Visa withdrawn',
-                  'Did not enrol',
-                  ...(r.history || []).map((e) => e.stage).filter(Boolean),
-                  r.stage,
-                ]),
-              ].map((stage) => {
-                const visited = (r.history || []).some(
-                  (e) =>
-                    e.stage === stage || (stage === 'Draft' && e.action === 'Application created'),
-                )
-                return (
-                  <li key={stage} className={stage === r.stage ? 'current' : ''}>
-                    <b>{stage}</b>
-                    <small>
-                      {stage === r.stage
-                        ? 'Current stage'
-                        : visited
-                          ? 'Recorded in history'
-                          : 'No recorded visit'}
-                    </small>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )}
-        {tab === 'Tasks' && (
-          <section>
-            <h3>Linked tasks</h3>
-            {btn('Add student task', () =>
-              form({
-                title: 'Add student task',
-                fields: forms.tasks.filter((f) => f.key !== 'caseId'),
-                initial: { owner: actor.email },
-                save: (d) => command('tasks', 'create', { ...d, caseId: id }),
-              }),
-            )}
-            {tasks.map((t) => (
-              <button className="listline" key={t.id} onClick={() => open('tasks', t.id)}>
-                {t.name}
-                <Badge value={t.status} />
-              </button>
-            ))}
-            {!tasks.length && <Empty text="No linked tasks." />}
-          </section>
-        )}
-        {tab === 'History' && (
-          <section>
-            <h3>Student history</h3>
-            <Timeline
-              items={studentHistory(applications, data)}
-              dl={(file, e) =>
-                download('cases', e.application || id, file).catch((err) => notify(err.message))
-              }
-            />
-          </section>
-        )}
-        {tab === 'Reviews' &&
-          ['approvals', 'flags'].map((t) =>
-            data[t]
-              .filter((x) => x.reference === id)
-              .map((x) => (
-                <button className="listline" key={x.id} onClick={() => open(t, x.id)}>
-                  {x.name || human(x.operation || t)}
-                  <Badge value={x.status} />
-                </button>
-              )),
+          {choices.length > 0 && (!isStudent || ['Overview', 'Actions'].includes(tab)) && (
+            <ActionPanel choices={choices} student={isStudent} next={suggested?.op} />
           )}
-        {tab === 'Admission estimate' && <AdmissionEstimate record={r} />}
-        {tab === 'Internal notes' && <StageThreads record={r} notes={notes} />}
-        {tab === 'Application chat' && (
-          <ApplicationChatRoom
-            key={r.id}
-            org={r.org}
-            name={r.name + ' · ' + r.id}
-            admin={chatAdmin(actor)}
-            app={r}
-            actor={actor}
-          />
-        )}
-        {tab === 'Communications' && btn('Compose message', () => compose(type, r))}
-        {tab === 'Communications' &&
-          (linked.length ? (
-            linked.map((m) => (
-              <button key={m.id} className="listline" onClick={() => open('messages', m.id)}>
-                {m.subject || m.text}
-                <Badge value={m.status} />
-              </button>
-            ))
-          ) : (
-            <Empty text="No shared messages yet." />
-          ))}
-        {choices.length > 0 && (!isStudent || ['Overview', 'Stages', 'Actions'].includes(tab)) && (
-          <div className="recordactions">
-            <h3>Available actions</h3>
-            <div>{choices}</div>
-          </div>
-        )}
+        </div>
       </div>
     </Frame>
   )
 }
-function StudentFrame({ title, kicker, close, children }) {
+const actionGroups = {
+  Documents: [
+    'upload',
+    'review',
+    'query',
+    'outstanding',
+    'requestEvidence',
+    'visaChecklist',
+    'casLetter',
+    'universityOffer',
+  ],
+  'Team and messages': ['assign', 'note', 'message', 'ysj', 'another', 'editDraft'],
+  Sensitive: ['override', 'reject', 'withdrawOffer', 'notProceeding', 'dispose'],
+}
+const risky =
+  /^(Blocked|Declined|Disable account|Archive|Withdraw|Anonymise|Override|Complete settlement)/
+// Groups every permitted action by purpose and keeps irreversible ones apart.
+function ActionPanel({ choices, student, next }) {
+  const button = ({ label, fn, op }) => (
+    <button
+      key={label}
+      className={
+        'secondary' +
+        (op && op === next ? ' recommended' : '') +
+        (risky.test(label) || actionGroups.Sensitive.includes(op) ? ' danger' : '')
+      }
+      onClick={fn}
+    >
+      {label}
+    </button>
+  )
+  if (!student)
+    return (
+      <div className="recordactions">
+        <h3>Available actions</h3>
+        <div>{choices.map(button)}</div>
+      </div>
+    )
+  const groupOf = (c) =>
+    Object.keys(actionGroups).find((g) => actionGroups[g].includes(c.op)) ||
+    (risky.test(c.label) ? 'Sensitive' : 'Move the application forward')
+  return (
+    <aside className="recordactions grouped" aria-label="Available actions">
+      <h3>Available actions</h3>
+      {['Move the application forward', 'Documents', 'Team and messages', 'Sensitive'].map(
+        (name) => {
+          const items = choices
+            .filter((c) => groupOf(c) === name)
+            .sort((a, b) => (b.op === next) - (a.op === next))
+          if (!items.length) return null
+          if (name === 'Sensitive')
+            return (
+              <details key={name}>
+                <summary>
+                  <ShieldAlert size={15} /> Sensitive actions ({items.length})
+                </summary>
+                <div>{items.map(button)}</div>
+              </details>
+            )
+          return (
+            <section key={name}>
+              <h4>{name}</h4>
+              <div>{items.map(button)}</div>
+            </section>
+          )
+        },
+      )}
+    </aside>
+  )
+}
+function StudentFrame({ title, kicker, close, children, record: r }) {
   return (
     <article className="studentdashboard">
       <button className="link backtolist" onClick={close}>
         ← Applications
       </button>
       <header className="studenthero">
-        <div className="eyebrow">Student dashboard</div>
-        <h1>{title}</h1>
-        <p>Application {kicker}</p>
+        <Avatar name={title} size={60} />
+        <div>
+          <div className="eyebrow">Application {kicker}</div>
+          <h1>{title}</h1>
+          <p>
+            <GraduationCap size={16} aria-hidden="true" />
+            {[r.course, r.university, r.campus, r.level, r.intake].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        <div className="herostatus">
+          <Badge value={r.stage} />
+          <small>Updated {date(r.updated || r.created)}</small>
+        </div>
       </header>
       {children}
     </article>
   )
 }
-function GraduationIcon() {
-  return <FileText size={26} />
-}
 function Timeline({ items, dl }) {
+  const { data } = useCRM()
   return (
     <ol className="timeline">
       {[...items].reverse().map((e, i) => (
         <li key={i}>
           <b>{e.action}</b>
           <small>
-            {date(e.at)} · {e.actor}
+            {date(e.at)} · {present('owner', e.actor || '', data.members)}
           </small>
           <Values r={e} omit={['action', 'at', 'actor']} />
           {e.file && dl && (
@@ -1667,7 +1977,8 @@ export function Composer({ type, record, close }) {
     [attachment, AF] = useState(null),
     [followUp, FU] = useState(''),
     [error, E] = useState(''),
-    [busy, B] = useState(false)
+    [busy, B] = useState(false),
+    [dirty, setDirty] = useState(false)
   const app = data.cases.find((a) => a.id === caseId),
     lead = type === 'leads' ? record : null
   const agencies = data.agencies.filter((g) => g.status === 'Active' && (!app || g.id === app.org))
@@ -1676,12 +1987,29 @@ export function Composer({ type, record, close }) {
     ...(lead ? [lead] : []),
     ...agencies.filter((g) => selected.includes(g.id)),
   ]
+  const reach = (r, c) => (c === 'Email' ? r.email : r.whatsapp || r.phone)
+  const gaps = [
+    !recipients.length && 'Choose at least one recipient',
+    !channels.length && 'Choose at least one channel',
+  ].filter(Boolean)
+  const unreachable = recipients.filter((r) => channels.some((c) => !reach(r, c)))
   const toggle = (v, k, set) => set(v.includes(k) ? v.filter((x) => x !== k) : [...v, k])
   return (
-    <Modal title="Compose communication" kicker="Outbox" close={close}>
+    <Modal
+      title="Compose communication"
+      kicker="Outbox"
+      intakeLayout
+      wide
+      dirty={dirty && !busy}
+      busy={busy}
+      close={() => !busy && close()}
+    >
       <form
+        onChange={() => setDirty(true)}
         onSubmit={async (e) => {
           e.preventDefault()
+          if (gaps.length) return E(gaps.join('. ') + '.')
+          E('')
           B(true)
           try {
             await command('messages', 'compose', {
@@ -1703,124 +2031,162 @@ export function Composer({ type, record, close }) {
           }
         }}
       >
-        <div className="fields">
-          <label>
-            Category
-            <select aria-label="Category" value={category} onChange={(e) => K(e.target.value)}>
-              {Object.entries(categories).map(([k, [n]]) => (
-                <option key={k} value={k}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          {!lead && (
-            <label>
-              Application
-              <select
-                aria-label="Application"
-                value={caseId}
-                onChange={(e) => {
-                  A(e.target.value)
-                  G([])
-                }}
-              >
-                <option value="">Agency announcement</option>
-                {data.cases.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} · {a.id}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <fieldset className="checkgrid">
-            <legend>Channels</legend>
-            {['Email', 'WhatsApp'].map((x) => (
-              <label key={x}>
-                <input
-                  type="checkbox"
-                  checked={channels.includes(x)}
-                  onChange={() => toggle(channels, x, H)}
-                />
-                {x}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="checkgrid">
-            <legend>Recipients</legend>
-            {!lead && !app && agencies.length > 0 && (
-              <button
-                type="button"
-                className="link"
-                onClick={() =>
-                  G(agencies.filter((g) => g.announcements === 'Opted in').map((g) => g.id))
-                }
-              >
-                Select all opted-in agencies
-              </button>
-            )}
-            {lead && <span>{lead.name}</span>}
-            {app && (
+        <div className="intake-scroll">
+          <section className="intake-group">
+            <div className="fields">
               <label>
-                <input type="checkbox" checked={student} onChange={(e) => S(e.target.checked)} />
-                {app.name}
+                Category
+                <select aria-label="Category" value={category} onChange={(e) => K(e.target.value)}>
+                  {Object.entries(categories).map(([k, [n]]) => (
+                    <option key={k} value={k}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
               </label>
-            )}
-            {!lead &&
-              agencies.map((g) => (
-                <label key={g.id}>
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(g.id)}
-                    onChange={() => toggle(selected, g.id, G)}
-                  />
-                  {g.name}
+              {!lead && (
+                <label>
+                  Application
+                  <select
+                    aria-label="Application"
+                    value={caseId}
+                    onChange={(e) => {
+                      A(e.target.value)
+                      G([])
+                    }}
+                  >
+                    <option value="">Agency announcement</option>
+                    {data.cases.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} · {a.id}
+                      </option>
+                    ))}
+                  </select>
                 </label>
+              )}
+              <fieldset className="checkgrid">
+                <legend>Channels</legend>
+                {['Email', 'WhatsApp'].map((x) => (
+                  <label key={x}>
+                    <input
+                      type="checkbox"
+                      checked={channels.includes(x)}
+                      onChange={() => toggle(channels, x, H)}
+                    />
+                    {x}
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset className="checkgrid">
+                <legend>Recipients</legend>
+                {!lead && !app && agencies.length > 0 && (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() =>
+                      G(agencies.filter((g) => g.announcements === 'Opted in').map((g) => g.id))
+                    }
+                  >
+                    Select all opted-in agencies
+                  </button>
+                )}
+                {lead && <span>{lead.name}</span>}
+                {app && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={student}
+                      onChange={(e) => S(e.target.checked)}
+                    />
+                    {app.name}
+                  </label>
+                )}
+                {!lead &&
+                  agencies.map((g) => (
+                    <label key={g.id}>
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(g.id)}
+                        onChange={() => toggle(selected, g.id, G)}
+                      />
+                      {g.name}
+                    </label>
+                  ))}
+              </fieldset>
+              <label>
+                Follow-up date
+                <input type="date" value={followUp} onChange={(e) => FU(e.target.value)} />
+              </label>
+              <label>
+                Attachment
+                <input type="file" onChange={(e) => AF(e.target.files[0])} />
+              </label>
+              <label className="span2">
+                Additional message
+                <textarea value={detail} onChange={(e) => D(e.target.value)} />
+              </label>
+            </div>
+          </section>
+          <section className="intake-group">
+            <h3>Delivery preview</h3>
+            {unreachable.length > 0 && (
+              <p className="notice warn" role="status">
+                <CircleAlert size={16} />
+                <span>
+                  No contact detail for the chosen channel ·{' '}
+                  {unreachable.map((r) => r.name).join(', ')}
+                </span>
+              </p>
+            )}
+            <ul className="recipientlist">
+              {recipients.map((r) => (
+                <li key={r.id}>
+                  <b>{r.name}</b>
+                  <small>
+                    {channels.map((c) => reach(r, c) || 'No ' + c + ' contact').join(' · ')}
+                  </small>
+                </li>
               ))}
-          </fieldset>
-          <label>
-            Follow-up date
-            <input type="date" value={followUp} onChange={(e) => FU(e.target.value)} />
-          </label>
-          <label>
-            Attachment
-            <input type="file" onChange={(e) => AF(e.target.files[0])} />
-          </label>
-          <label className="span2">
-            Additional message
-            <textarea value={detail} onChange={(e) => D(e.target.value)} />
-          </label>
+            </ul>
+            <p className="pre">
+              {
+                renderMessage(
+                  category,
+                  recipients[0]?.name || 'recipient',
+                  caseId || lead?.id,
+                  detail,
+                ).text
+              }
+            </p>
+            <p className="notice">
+              Queued email is delivered by SMTP. WhatsApp messages stay in the outbox until a
+              WhatsApp provider is connected.
+            </p>
+          </section>
         </div>
-        <div className="pad">
-          <h3>Delivery preview</h3>
-          {recipients.map((r) => (
-            <small key={r.id}>
-              {r.name} ·{' '}
-              {channels.map((c) => (c === 'Email' ? r.email : r.whatsapp || r.phone)).join(' · ')}
-            </small>
-          ))}
-          <p className="pre">
-            {
-              renderMessage(
-                category,
-                recipients[0]?.name || 'recipient',
-                caseId || lead?.id,
-                detail,
-              ).text
-            }
-          </p>
-          <p className="notice">
-            Queued email is delivered by SMTP. WhatsApp messages stay in the outbox until a WhatsApp
-            provider is connected.
-          </p>
-          {error && <p className="error">{error}</p>}
-        </div>
-        <div className="modalfoot">
-          <button className="primary" disabled={busy || !recipients.length || !channels.length}>
-            <Send size={16} />
-            {busy ? 'Queuing…' : 'Queue communication'}
-          </button>
+        <div className="formdock">
+          {error && (
+            <p className="error" role="alert">
+              <CircleAlert size={16} />
+              <span>{error}</span>
+            </p>
+          )}
+          <div className={'formstatus' + (gaps.length ? '' : ' complete')}>
+            <p aria-live="polite">
+              {gaps.length
+                ? gaps.join(' · ')
+                : 'Ready for ' +
+                  recipients.length +
+                  (recipients.length === 1 ? ' recipient' : ' recipients')}
+            </p>
+          </div>
+          <div className="modalfoot">
+            <CancelButton disabled={busy} />
+            <button className="primary" disabled={busy}>
+              <Send size={16} />
+              {busy ? 'Queuing…' : 'Queue communication'}
+            </button>
+          </div>
         </div>
       </form>
     </Modal>

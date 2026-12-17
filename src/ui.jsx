@@ -1,49 +1,30 @@
-import { MockQuestions } from './MockQuestions'
-import { validate } from '../functions/lib/engine.js'
 import ProgrammePicker from './ProgrammePicker'
-import { indiaCities } from './enquiryLocations.js'
-import { requiredDocs } from '../functions/lib/documents'
-import { attendanceDays } from '../functions/lib/people.js'
-import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
-  X,
-  ChevronRight,
-  Inbox,
   ArrowUpRight,
-  UserRound,
-  GraduationCap,
-  CalendarCheck,
-  MapPin,
   BookOpen,
-  ClipboardList,
+  CalendarCheck,
   Check,
+  ChevronRight,
+  CircleAlert,
+  ClipboardList,
+  GraduationCap,
+  Inbox,
+  MapPin,
+  UserRound,
 } from 'lucide-react'
-import { internal, rights, agencyRights } from '../functions/lib/catalog'
 import { upload } from './service'
-export const C = createContext(null),
-  useCRM = () => useContext(C)
-export const date = (s) =>
-  s
-    ? new Date(s.length === 10 ? s + 'T12:00:00' : s).toLocaleDateString('en-GB', {
-        day: 'numeric',
-        month: 'short',
-      })
-    : '—'
-export const human = (s) =>
-  String(s || '')
-    .replace(/([A-Z])/g, ' $1')
-    .replace(/^./, (c) => c.toUpperCase())
-export const initials = (n) =>
-  (n || '')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((s) => s[0])
-    .join('')
-    .toUpperCase()
+import { useCRM, dueState, initials, tone } from './context'
+import { CancelButton, Modal } from './modal'
+import { Fields, FormStatus, jumpTo, useFeedback } from './fields'
+export { C, useCRM, date, human, initials } from './context'
+export { Modal, CancelButton } from './modal'
+export { Fields, FormStatus, useFeedback, jumpTo } from './fields'
+
 export function Avatar({ name, size = 34 }) {
   const n = (name || 'A').charCodeAt(0) % 5
   return (
-    <span className={'avatar av' + n} style={{ width: size, height: size }}>
+    <span className={'avatar av' + n} style={{ width: size, height: size }} aria-hidden="true">
       {initials(name)}
     </span>
   )
@@ -51,28 +32,24 @@ export function Avatar({ name, size = 34 }) {
 export function Badge({ value }) {
   const s = String(value || '')
   return (
-    <span
-      className={
-        'badge ' +
-        (/refused|Failed|Blocked|Declined|Rejected|Overdue/i.test(s)
-          ? 'red'
-          : /await|pending|due|Draft|review|Mock/i.test(s)
-            ? 'amber'
-            : /offer|CAS|Approved|Enrolled|Active|Done|Passed|granted|Accepted/i.test(s)
-              ? 'green'
-              : 'blue')
-      }
-    >
+    <span className={'badge ' + tone(s)}>
       <i />
       {s || 'Open'}
     </span>
   )
 }
-export function Empty({ text = 'No records match this view.' }) {
+export function Due({ value, done }) {
+  const { text, tone: shade } = dueState(value, done)
+  return shade ? <span className={'due ' + shade}>{text}</span> : <span>{text}</span>
+}
+export function Empty({ text = 'No records match this view.', children }) {
   return (
     <div className="empty">
-      <Inbox size={25} />
+      <span className="emptyicon">
+        <Inbox size={22} />
+      </span>
       <span>{text}</span>
+      {children}
     </div>
   )
 }
@@ -84,269 +61,32 @@ export function LinkBtn({ children, onClick }) {
     </button>
   )
 }
-export function Modal({ title, kicker, children, close, wide = false, intakeLayout = false }) {
-  const ref = useRef(null),
-    id = useId()
-  useEffect(() => {
-    const prev = document.activeElement,
-      node = ref.current
-    node.showModal()
-    document.body.style.overflow = 'hidden'
-    return () => {
-      node.close()
-      document.body.style.overflow = document.querySelector('dialog[open]') ? 'hidden' : ''
-      prev?.focus()
-    }
-  }, [])
+export function Tabs({ items, value, change, label, className = '' }) {
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={id}
-      onCancel={(e) => {
-        e.preventDefault()
-        close()
-      }}
-      onClick={(e) => {
-        if (e.target === ref.current) close()
-      }}
-    >
-      <section className={'modal ' + (wide ? 'wide' : '') + (intakeLayout ? ' intake-drawer' : '')}>
-        <div className="modalhead">
-          <div>
-            {kicker && <small>{kicker}</small>}
-            <h2 id={id}>{title}</h2>
-          </div>
-          <button aria-label="Close dialog" className="icon" onClick={close}>
-            <X size={19} />
-          </button>
-        </div>
-        {children}
-      </section>
-    </dialog>
-  )
-}
-export function Fields({ fields, values, set, enquiry = false }) {
-  const { data, actor } = useCRM()
-  const locationId = useId()
-  const change = (k, v) =>
-    set((old) => {
-      const next = { ...old, [k]: v }
-      if (k === 'leadId' && old.leadId !== v) {
-        delete next.courseIds
-        delete next.admissionsCircumstances
-      }
-      if (k === 'org' && v !== old.org) {
-        delete next.alsoInternal
-        delete next.roleId
-        delete next.grants
-      }
-      if (
-        fields.some((f) => f.key === 'paidDays') &&
-        ['employee', 'month'].includes(k) &&
-        next.month &&
-        next.employee
-      ) {
-        const emp = data.employees.find((e) => e.id === next.employee)
-        Object.assign(
-          next,
-          attendanceDays(
-            emp,
-            next.month,
-            data.attendance.filter((a) => a.employee === emp.id),
-          ),
-        )
-      }
-      return next
-    })
-  return (
-    <div className="fields">
-      {fields.map((f) => {
-        if (f.after && !values[f.after]) return null
-        if (f.key === 'alsoInternal' && (!values.org || values.org === internal)) return null
-        const suggestions =
-          enquiry &&
-          ((f.key === 'currentEducation' && [
-            'Secondary school',
-            'Higher secondary',
-            'Diploma',
-            'Bachelor’s degree',
-            'Master’s degree',
-            'Doctorate',
-          ]) ||
-            (values.country?.trim().toLowerCase() === 'india' &&
-              (f.key === 'state'
-                ? Object.keys(indiaCities)
-                : f.key === 'city' && indiaCities[values.state])))
-        let opts = f.options
-        if (['course', 'courses'].includes(f.type))
-          opts = data.courses
-            .filter((x) => x.status === 'Active')
-            .map((x) => [
-              x.id,
-              [x.name, x.university, x.campus, x.level, x.intake].filter(Boolean).join(' · '),
-            ])
-        if (f.type === 'role') {
-          const org = values.org || actor.org
-          opts = data.roles
-            .filter((r) => r.org === org && r.grants.every((p) => actor.grants.includes(p)))
-            .map((r) => [r.preset || r.id, r.name])
-        }
-        if (f.type === 'courses')
-          return (
-            <fieldset key={f.key} className="checkgrid">
-              <legend>{f.label}</legend>
-              {opts
-                .filter(
-                  ([id]) =>
-                    !f.exclude?.includes(id) &&
-                    !(
-                      values.leadId &&
-                      data.cases.some(
-                        (app) =>
-                          app.leadId === values.leadId && !app.disposed && app.courseId === id,
-                      )
-                    ),
-                )
-                .map(([id, label]) => (
-                  <label key={id}>
-                    <input
-                      type="checkbox"
-                      checked={(values[f.key] || []).includes(id)}
-                      onChange={(e) =>
-                        change(
-                          f.key,
-                          e.target.checked
-                            ? [...(values[f.key] || []), id]
-                            : values[f.key].filter((x) => x !== id),
-                        )
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
-            </fieldset>
-          )
-        if (f.type === 'staff' || f.type === 'adviser')
-          opts = data.members
-            .filter((r) => r.status === 'Active' && r.org === actor.org)
-            .map((r) => [r.id, r.name])
-        if (f.type === 'employee') opts = data.employees.map((r) => [r.id, r.name])
-        if (f.type === 'permissions' || f.type === 'multi') {
-          const choices =
-            f.type === 'permissions'
-              ? Object.keys(rights).filter(
-                  (k) =>
-                    actor.grants.includes(k) &&
-                    ((values.org || actor.org) === internal ||
-                      (agencyRights.includes(k) &&
-                        (
-                          data.agencies.find((g) => g.id === (values.org || actor.org))
-                            ?.allowedRights || agencyRights
-                        ).includes(k))),
-                )
-              : opts
-          return (
-            <fieldset key={f.key} className="checkgrid">
-              <legend>{f.label}</legend>
-              {f.key === 'required' && (
-                <p className="span2">
-                  Standard checklist{values.level ? ' (' + values.level + ')' : ''} ·{' '}
-                  {requiredDocs({ level: values.level }).join(', ')}
-                </p>
-              )}
-              {choices.map((k) => (
-                <label key={k}>
-                  <input
-                    type="checkbox"
-                    checked={(values[f.key] || []).includes(k)}
-                    onChange={(e) =>
-                      change(
-                        f.key,
-                        e.target.checked
-                          ? [...(values[f.key] || []), k]
-                          : (values[f.key] || []).filter((x) => x !== k),
-                      )
-                    }
-                  />
-                  {f.type === 'permissions' ? rights[k] : k}
-                </label>
-              ))}
-            </fieldset>
-          )
-        }
+    <div className={'tabs ' + className} role="group" aria-label={label}>
+      {items.map((item) => {
+        const [key, name] = Array.isArray(item) ? item : [item, item]
         return (
-          <React.Fragment key={f.key}>
-            {f.mockRound && <MockQuestions round={f.mockRound} expanded />}
-            <label
-              key={f.key}
-              className={['textarea', 'course', 'file'].includes(f.type) ? 'span2' : ''}
-            >
-              <span>
-                {f.label} {!f.required && <em>Optional</em>}
-              </span>
-              {opts ? (
-                <select
-                  aria-label={f.label}
-                  required={f.required}
-                  value={values[f.key] || ''}
-                  onChange={(e) => change(f.key, e.target.value)}
-                >
-                  <option value="">
-                    {f.type === 'adviser' ? 'Assign automatically' : 'Select…'}
-                  </option>
-                  {opts.map((o) => {
-                    const [k, n] = Array.isArray(o) ? o : [o, o]
-                    return (
-                      <option key={k} value={k}>
-                        {n}
-                      </option>
-                    )
-                  })}
-                </select>
-              ) : f.type === 'textarea' ? (
-                <textarea
-                  aria-label={f.label}
-                  required={f.required}
-                  value={values[f.key] || ''}
-                  onChange={(e) => change(f.key, e.target.value)}
-                />
-              ) : f.type === 'file' ? (
-                <>
-                  <input
-                    aria-label={f.label}
-                    type="file"
-                    aria-description="Maximum file size is 8 MB."
-                    required={f.required && !values[f.key]}
-                    onChange={(e) => change(f.key, e.target.files[0])}
-                  />
-                  <small>Maximum file size 8 MB</small>
-                </>
-              ) : (
-                <input
-                  aria-label={f.label}
-                  list={suggestions ? locationId + f.key : undefined}
-                  type={f.type || 'text'}
-                  required={f.required}
-                  min={f.type === 'number' ? 0 : undefined}
-                  step={f.type === 'number' ? 'any' : undefined}
-                  value={values[f.key] ?? ''}
-                  onChange={(e) => change(f.key, e.target.value)}
-                />
-              )}
-              {suggestions && (
-                <datalist id={locationId + f.key}>
-                  {suggestions.map((value) => (
-                    <option value={value} key={value} />
-                  ))}
-                </datalist>
-              )}
-            </label>
-          </React.Fragment>
+          <button
+            key={key}
+            ref={(el) => {
+              // Keep the current tab in view when the strip scrolls.
+              const strip = el?.parentElement
+              if (el && key === value && strip.scrollWidth > strip.clientWidth)
+                strip.scrollLeft = el.offsetLeft - strip.offsetLeft - 12
+            }}
+            aria-pressed={key === value}
+            className={key === value ? 'on' : ''}
+            onClick={() => change(key)}
+          >
+            {name}
+          </button>
         )
       })}
     </div>
   )
 }
+
 const enquirySteps = [
   {
     label: 'Contact',
@@ -388,17 +128,54 @@ function FieldGroup({ icon: Icon, title, children }) {
     </section>
   )
 }
+const digits = (s) => String(s || '').replace(/\D/g, '')
+function Duplicate({ values, leads }) {
+  const email = values.email?.trim().toLowerCase(),
+    phone = digits(values.phone)
+  const match = leads.find(
+    (l) =>
+      !l.disposed &&
+      ((email && l.email?.toLowerCase() === email) ||
+        (phone.length > 9 && digits(l.phone) === phone)),
+  )
+  if (!match) return null
+  return (
+    <p className="notice warn" role="status">
+      <CircleAlert size={16} />
+      <span>
+        <b>{match.name}</b> already has an enquiry with this{' '}
+        {match.email?.toLowerCase() === email ? 'email' : 'phone number'} ({match.status}). Check it
+        before creating another.
+      </span>
+    </p>
+  )
+}
 export function FormDialog({ spec, close }) {
-  const [v, set] = useState(spec.initial || {}),
+  const [v, setValues] = useState(spec.initial || {}),
+    [dirty, setDirty] = useState(false),
     [busy, b] = useState(false),
     [err, error] = useState('')
   const [step, setStep] = useState(0)
-  const heading = useRef(null)
+  const heading = useRef(null),
+    form = useRef(null)
   const { data } = useCRM()
+  const fb = useFeedback(spec.fields, v)
+  const set = (next) => {
+    setDirty(true)
+    error('')
+    setValues(next)
+  }
   const editingGroups = spec.groups
-  const intakeLayout = !!(spec.layout || editingGroups)
   const enquiry = spec.layout === 'enquiry',
     application = spec.layout === 'application'
+  const steps = enquirySteps.map((s) => s.groups.flatMap(([, , keys]) => keys))
+  const scope = enquiry ? steps[step] : null
+  const last = !enquiry || step === enquirySteps.length - 1
+  useEffect(() => {
+    // Start typing straight away with a mouse and keyboard. Phones keep their keyboard closed.
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches)
+      form.current?.querySelector('.field :is(input,select,textarea)')?.focus()
+  }, [])
   function move(next) {
     error('')
     setStep(next)
@@ -410,24 +187,29 @@ export function FormDialog({ spec, close }) {
   async function submit(e) {
     e.preventDefault()
     if (busy) return
-    if (enquiry) {
-      for (const [, , keys] of enquirySteps[step].groups) {
-        for (const key of keys) {
-          const field = spec.fields.find((f) => f.key === key)
-          try {
-            validate([field], v)
-          } catch (ex) {
-            error(field.label + ' — ' + ex.message)
-            e.currentTarget.querySelector('[aria-label="' + CSS.escape(field.label) + '"]')?.focus()
-            return
-          }
-        }
-      }
+    const gaps = fb.attention.filter((f) => !scope || scope.includes(f.key))
+    if (gaps.length) {
+      fb.reveal(gaps)
+      error(
+        gaps.length === 1
+          ? gaps[0].label + ' — ' + fb.issues[gaps[0].key].text
+          : gaps.length + ' fields need attention before you continue',
+      )
+      jumpTo(gaps[0].key, e.currentTarget)
+      return
     }
-    if (enquiry && step < enquirySteps.length - 1) {
+    // Browser checks catch partly typed dates and numbers that have no readable value yet.
+    const native = e.currentTarget.querySelector('input:invalid, select:invalid, textarea:invalid')
+    if (native) {
+      error((native.getAttribute('aria-label') || 'Field') + ' — ' + native.validationMessage)
+      native.focus()
+      return
+    }
+    if (!last) {
       move(step + 1)
       return
     }
+    if (spec.canSubmit && !spec.canSubmit(v)) return
     b(true)
     error('')
     try {
@@ -450,27 +232,19 @@ export function FormDialog({ spec, close }) {
       b(false)
     }
   }
+  const only = (keys) => keys.map((k) => spec.fields.find((f) => f.key === k))
   return (
     <Modal
-      intakeLayout={intakeLayout}
-      wide={intakeLayout}
+      intakeLayout
+      wide={!!(spec.layout || editingGroups)}
       title={spec.title}
       kicker={spec.kicker}
+      dirty={dirty && !busy}
+      busy={busy}
       close={() => !busy && close()}
     >
-      <form
-        onSubmit={submit}
-        onInvalidCapture={(e) => {
-          const field = e.currentTarget.querySelector(':invalid')
-          if (field !== e.target) return
-          const label =
-            field.getAttribute('aria-label') ||
-            field.labels?.[0]?.childNodes[0]?.textContent ||
-            'Field'
-          error(label + ' — ' + field.validationMessage)
-        }}
-      >
-        <div className={intakeLayout ? 'intake-scroll' : undefined}>
+      <form ref={form} noValidate onSubmit={submit}>
+        <div className="intake-scroll">
           {enquiry ? (
             <>
               <ol
@@ -492,12 +266,8 @@ export function FormDialog({ spec, close }) {
               </ol>
               {enquirySteps[step].groups.map(([icon, title, keys]) => (
                 <FieldGroup key={title} icon={icon} title={title}>
-                  <Fields
-                    enquiry
-                    fields={keys.map((k) => spec.fields.find((f) => f.key === k))}
-                    values={v}
-                    set={set}
-                  />
+                  <Fields enquiry fields={only(keys)} values={v} set={set} feedback={fb} />
+                  {title === 'Contact details' && <Duplicate values={v} leads={data.leads} />}
                 </FieldGroup>
               ))}
             </>
@@ -505,39 +275,44 @@ export function FormDialog({ spec, close }) {
             <>
               <div className="application-route">
                 <strong>Registered student</strong>
-                <span>→</span>
+                <ChevronRight size={15} aria-hidden="true" />
                 <strong>Programme</strong>
-                <span>→</span>
+                <ChevronRight size={15} aria-hidden="true" />
                 <span>Documents</span>
               </div>
               <FieldGroup icon={UserRound} title="Student">
-                <Fields
-                  fields={spec.fields.filter((f) => f.key === 'leadId')}
-                  values={v}
-                  set={set}
-                />
+                <Fields fields={only(['leadId'])} values={v} set={set} feedback={fb} />
                 {spec.preview?.(v)}
               </FieldGroup>
               {v.leadId && (
                 <>
                   <FieldGroup icon={BookOpen} title="Programme selection">
-                    <ProgrammePicker
-                      key={v.leadId}
-                      courses={data.courses}
-                      cases={data.cases}
-                      leadId={v.leadId}
-                      selected={v.courseIds || []}
-                      change={(courseIds) => set((old) => ({ ...old, courseIds }))}
-                    />
+                    <div data-field="courseIds">
+                      <ProgrammePicker
+                        key={v.leadId}
+                        courses={data.courses}
+                        cases={data.cases}
+                        leadId={v.leadId}
+                        selected={v.courseIds || []}
+                        change={(courseIds) => set((old) => ({ ...old, courseIds }))}
+                      />
+                      {fb.seen.courseIds && fb.issues.courseIds && (
+                        <div className="fieldnote bad">
+                          <CircleAlert size={13} />
+                          <span>Choose at least one programme</span>
+                        </div>
+                      )}
+                    </div>
                   </FieldGroup>
                   <details className="intake-group intake-optional">
                     <summary>
                       Additional admissions circumstances <small>Optional</small>
                     </summary>
                     <Fields
-                      fields={spec.fields.filter((f) => f.key === 'admissionsCircumstances')}
+                      fields={only(['admissionsCircumstances'])}
                       values={v}
                       set={set}
+                      feedback={fb}
                     />
                   </details>
                 </>
@@ -546,49 +321,59 @@ export function FormDialog({ spec, close }) {
           ) : editingGroups ? (
             editingGroups.map(([title, keys], i) => (
               <FieldGroup key={title} title={title} icon={i === 0 ? ClipboardList : BookOpen}>
-                <Fields
-                  fields={keys.map((k) => spec.fields.find((f) => f.key === k))}
-                  values={v}
-                  set={set}
-                />
+                <Fields fields={only(keys)} values={v} set={set} feedback={fb} />
               </FieldGroup>
             ))
           ) : (
-            <>
-              <Fields fields={spec.fields} values={v} set={set} />
-              {spec.preview?.(v)}
-            </>
+            (spec.fields.length > 0 || spec.preview) && (
+              <section className="intake-group">
+                <Fields fields={spec.fields} values={v} set={set} feedback={fb} />
+                {spec.preview?.(v)}
+              </section>
+            )
           )}
 
-          {spec.nextHint && (!enquiry || step === enquirySteps.length - 1) && (
+          {spec.nextHint && last && (
             <div className="nextpreview">
               <strong>Coming next</strong>
               <p>{typeof spec.nextHint === 'function' ? spec.nextHint(v) : spec.nextHint}</p>
             </div>
           )}
         </div>
-        {err && (
-          <p className="error" role="alert">
-            {err}
-          </p>
-        )}
-        <div className="modalfoot">
-          <button
-            type="button"
-            className="secondary"
-            onClick={enquiry && step > 0 ? () => move(step - 1) : close}
-            disabled={busy}
-          >
-            {enquiry && step > 0 ? 'Back' : 'Cancel'}
-          </button>
-          <button className="primary" disabled={busy || (spec.canSubmit && !spec.canSubmit(v))}>
-            {busy
-              ? 'Saving…'
-              : enquiry && step < enquirySteps.length - 1
-                ? 'Continue to ' + enquirySteps[step + 1].label.toLowerCase()
-                : spec.submit || 'Save changes'}
-            <ChevronRight size={16} />
-          </button>
+        <div className="formdock">
+          {err && (
+            <p className="error" role="alert">
+              <CircleAlert size={16} />
+              <span>{err}</span>
+            </p>
+          )}
+          <FormStatus
+            fb={fb}
+            scope={scope}
+            ready={last ? 'All required details are in' : 'This step is complete'}
+          />
+          <div className="modalfoot">
+            {enquiry && step > 0 ? (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => move(step - 1)}
+                disabled={busy}
+              >
+                Back
+              </button>
+            ) : (
+              <CancelButton disabled={busy} />
+            )}
+            <button className="primary" disabled={busy}>
+              {busy
+                ? 'Saving…'
+                : last
+                  ? spec.submit || 'Save changes'
+                  : 'Continue to ' + enquirySteps[step + 1].label.toLowerCase()}
+              {!busy && <ChevronRight size={16} />}
+            </button>
+          </div>
         </div>
       </form>
     </Modal>

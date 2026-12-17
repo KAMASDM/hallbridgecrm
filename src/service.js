@@ -94,7 +94,7 @@ function workspace(actor, data) {
 export async function load() {
   if (demoMode()) {
     const { data, db } = sampleDb(),
-      actor = await identity(db, demoUser())
+      actor = await identity(db, demoUser(), adminEmail)
     return workspace(
       actor,
       Object.fromEntries(
@@ -138,7 +138,7 @@ export async function run(c) {
   }
   return navigator.locks.request(SAMPLE_KEY, async () => {
     const { data, db } = sampleDb(),
-      a = await identity(db, demoUser())
+      a = await identity(db, demoUser(), adminEmail)
     const id = await command(db, a, c, new Date().toISOString(), () => crypto.randomUUID())
     localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
     return id
@@ -248,7 +248,7 @@ export async function download(type, id, file) {
 export async function getReport(options) {
   if (!demoMode()) return call({ op: 'report', options })
   const { data, db } = sampleDb(),
-    a = await identity(db, demoUser())
+    a = await identity(db, demoUser(), adminEmail)
   if (!a.grants.includes('reports')) throw Error('Report permission required')
   return reporting(
     Object.fromEntries(
@@ -276,7 +276,7 @@ export async function chatPage(org, before, latest, caseId = '', revision = '') 
       revision,
     })
   const { data, db } = sampleDb(),
-    actor = await identity(db, demoUser()),
+    actor = await identity(db, demoUser(), adminEmail),
     ctx = await chatContext(db, actor, org, caseId)
   const board = await db.get('chatBoards', ctx.key)
   const rows = data[ctx.type]
@@ -300,7 +300,7 @@ export async function chatBlob(message) {
     return new Blob([Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0))])
   }
   const { db } = sampleDb(),
-    actor = await identity(db, demoUser()),
+    actor = await identity(db, demoUser(), adminEmail),
     row = await db.get(message.caseId ? 'applicationChat' : 'chat', message.id)
   if (!row) throw Error('Attachment unavailable')
   const ctx = await chatContext(db, actor, row.org, row.caseId)

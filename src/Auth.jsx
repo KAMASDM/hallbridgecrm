@@ -8,7 +8,29 @@ import {
   signOut,
 } from 'firebase/auth'
 import { httpsCallable } from 'firebase/functions'
+import {
+  ArrowRight,
+  AtSign,
+  CircleAlert,
+  CircleCheck,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+} from 'lucide-react'
 import { auth, fn, mode } from './service'
+import { fieldAdvice, fieldIssue } from './feedback'
+
+const emailField = { key: 'email', label: 'Email address', type: 'email', required: true }
+const friendly = {
+  'auth/invalid-credential':
+    'That email and password don’t match. Check them, or reset your password.',
+  'auth/wrong-password': 'That email and password don’t match. Check them, or reset your password.',
+  'auth/user-not-found': 'That email and password don’t match. Check them, or reset your password.',
+  'auth/email-already-in-use':
+    'This invitation is already activated. Choose Sign in, or reset your password.',
+  'auth/weak-password': 'Choose a password with at least 6 characters.',
+  'auth/network-request-failed': 'You appear to be offline. Reconnect and try again.',
+}
 export function Brand() {
   return (
     <div className="brand">
@@ -24,6 +46,10 @@ export default function Auth({ failure = '', reload }) {
     ),
     [msg, M] = useState(''),
     [busy, B] = useState(false)
+  const [email, setEmail] = useState(''),
+    [password, setPassword] = useState(''),
+    [left, leave] = useState({}),
+    [reveal, setReveal] = useState(false)
   const [resendAfter, setResendAfter] = useState(() =>
     Number(sessionStorage.getItem('hb-verification-after') || 0),
   )
@@ -35,6 +61,14 @@ export default function Auth({ failure = '', reload }) {
   }, [resendAfter])
   const verifying = auth.currentUser && !auth.currentUser.emailVerified
   const notice = msg || failure
+  const emailIssue = fieldIssue(emailField, email),
+    advice = fieldAdvice(emailField, email),
+    activating = tab === 'Activate invitation'
+  const passwordIssue = !password
+    ? 'This is required'
+    : password.length < 6
+      ? 'Use at least 6 characters' + (activating ? ' · ' + (6 - password.length) + ' to go' : '')
+      : ''
   async function sendVerification(user) {
     const next = Date.now() + 60000
     sessionStorage.setItem('hb-verification-after', String(next))
@@ -57,12 +91,17 @@ export default function Auth({ failure = '', reload }) {
       M(
         'Firebase has temporarily limited requests. Check your inbox and spam folder for an existing email. If you still need to make the request, try again later.',
       )
-    } else M(err.message)
+    } else M(friendly[err.code] || err.message)
   }
   async function submit(e) {
     e.preventDefault()
     if (busy) return
     M('')
+    if (!auth.currentUser && (emailIssue || (tab !== 'Reset password' && passwordIssue))) {
+      leave({ email: true, password: true })
+      e.currentTarget.elements[emailIssue ? 'email' : 'password'].focus()
+      return
+    }
     const v = Object.fromEntries(new FormData(e.currentTarget))
     B(true)
     try {
@@ -128,24 +167,101 @@ export default function Auth({ failure = '', reload }) {
           {verifying && (
             <p>Open the verification link sent to {auth.currentUser.email}, then return here.</p>
           )}
-          <form onSubmit={submit}>
+          <form onSubmit={submit} noValidate>
             {!auth.currentUser && (
               <>
-                <label>
-                  Email address
-                  <input name="email" type="email" autoComplete="username" required />
-                </label>
-                {tab !== 'Reset password' && (
-                  <label>
-                    Password
+                <div
+                  className={
+                    'field' + (left.email && emailIssue ? ' bad' : !emailIssue ? ' good' : '')
+                  }
+                >
+                  <label htmlFor="auth-email">Email address</label>
+                  <div className="control">
+                    <AtSign className="lead" size={17} aria-hidden="true" />
                     <input
-                      name="password"
-                      type="password"
-                      minLength={6}
-                      autoComplete={tab === 'Sign in' ? 'current-password' : 'new-password'}
+                      id="auth-email"
+                      name="email"
+                      type="email"
+                      autoComplete="username"
+                      placeholder="name@example.com"
                       required
+                      aria-describedby="auth-email-note"
+                      aria-invalid={!!(left.email && emailIssue) || undefined}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      onBlur={() => email && leave((old) => ({ ...old, email: true }))}
                     />
-                  </label>
+                    {!emailIssue && <CircleCheck className="tick" size={17} aria-hidden="true" />}
+                  </div>
+                  <div
+                    id="auth-email-note"
+                    className={'fieldnote ' + (left.email && emailIssue ? 'bad' : 'advice')}
+                  >
+                    {advice ? (
+                      <button type="button" onClick={() => setEmail(advice.value)}>
+                        {advice.text}
+                      </button>
+                    ) : (
+                      left.email &&
+                      emailIssue && (
+                        <>
+                          <CircleAlert size={13} />
+                          <span>{emailIssue.text}</span>
+                        </>
+                      )
+                    )}
+                  </div>
+                </div>
+                {tab !== 'Reset password' && (
+                  <div
+                    className={
+                      'field' +
+                      (left.password && passwordIssue
+                        ? ' bad'
+                        : activating && !passwordIssue
+                          ? ' good'
+                          : '')
+                    }
+                  >
+                    <label htmlFor="auth-password">Password</label>
+                    <div className="control">
+                      <LockKeyhole className="lead" size={17} aria-hidden="true" />
+                      <input
+                        id="auth-password"
+                        name="password"
+                        type={reveal ? 'text' : 'password'}
+                        minLength={6}
+                        autoComplete={tab === 'Sign in' ? 'current-password' : 'new-password'}
+                        required
+                        aria-describedby="auth-password-note"
+                        aria-invalid={!!(left.password && passwordIssue) || undefined}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        onBlur={() => password && leave((old) => ({ ...old, password: true }))}
+                      />
+                      <button
+                        type="button"
+                        className="icon pick"
+                        aria-label={reveal ? 'Hide typed characters' : 'Show typed characters'}
+                        onClick={() => setReveal(!reveal)}
+                      >
+                        {reveal ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                    <div
+                      id="auth-password-note"
+                      className={'fieldnote' + (left.password && passwordIssue ? ' bad' : '')}
+                    >
+                      {left.password && passwordIssue ? (
+                        <>
+                          <CircleAlert size={13} />
+                          <span>{passwordIssue}</span>
+                        </>
+                      ) : (
+                        activating && <span>{passwordIssue || 'Good to go'}</span>
+                      )}
+                    </div>
+                  </div>
                 )}
               </>
             )}
@@ -162,6 +278,7 @@ export default function Auth({ failure = '', reload }) {
                     ? 'Check verification'
                     : 'Continue'
                   : tab}
+              {!busy && <ArrowRight size={17} />}
             </button>
           </form>
           <div className="authlinks">
@@ -202,6 +319,7 @@ export default function Auth({ failure = '', reload }) {
                     onClick={() => {
                       T(t)
                       M('')
+                      leave({})
                     }}
                   >
                     {t}

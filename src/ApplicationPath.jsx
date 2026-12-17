@@ -1,6 +1,7 @@
 import { MockQuestions } from './MockQuestions'
 import React from 'react'
-import { ClipboardList, Files, GraduationCap, MessagesSquare, Plane } from 'lucide-react'
+import { Check, ClipboardList, Files, GraduationCap, MessagesSquare, Plane } from 'lucide-react'
+import { date } from './context'
 const phases = [
   ['Enquiry', ClipboardList, []],
   ['Documents', Files, ['Draft']],
@@ -55,14 +56,72 @@ export function ApplicationPath({ record, lead = false }) {
           <li
             key={label}
             aria-current={i === index ? 'step' : undefined}
-            className={i === index ? 'current' : ''}
+            className={i === index ? 'current' : i < index ? 'passed' : ''}
           >
-            <Icon size={16} />
+            <i>{i < index ? <Check size={15} /> : <Icon size={15} />}</i>
             <span>{label}</span>
           </li>
         ))}
       </ol>
     </div>
+  )
+}
+// Groups the long stage list into the same five phases as the progress bar.
+const exceptional = [
+  'Rejected',
+  'PCI failed',
+  'Visa refused',
+  'Visa withdrawn',
+  'Did not enrol',
+  'Not proceeding',
+  'Deferred',
+  'PCI resit',
+  'Retest approved',
+  'Mock PCI',
+  'PCI passed',
+  'Payment',
+]
+export function StageMap({ record: r, stages }) {
+  const visit = (stage) =>
+    (r.history || []).findLast(
+      (e) => e.stage === stage || (stage === 'Draft' && e.action === 'Application created'),
+    )
+  const row = (stage) => {
+    const seen = visit(stage),
+      current = stage === r.stage
+    return (
+      <li key={stage} className={current ? 'current' : seen ? 'visited' : ''}>
+        <i>{!current && seen && <Check size={12} />}</i>
+        <b>{stage}</b>
+        <small>{current ? 'Current stage' : seen ? date(seen.at) : ''}</small>
+      </li>
+    )
+  }
+  const shown = (stage) => stage === r.stage || visit(stage) || !exceptional.includes(stage)
+  const known = phases.flatMap(([, , list]) => list)
+  const other = stages.filter((s) => !known.includes(s) || !shown(s))
+  return (
+    <>
+      <div className="stagemap">
+        {phases.slice(1).map(([label, Icon, list]) => {
+          const items = stages.filter((s) => list.includes(s) && shown(s))
+          return (
+            <section key={label} className={list.includes(r.stage) ? 'current' : ''}>
+              <h4>
+                <Icon size={16} /> {label}
+              </h4>
+              <ul className="stagepath">{items.map(row)}</ul>
+            </section>
+          )
+        })}
+      </div>
+      {other.length > 0 && (
+        <details className="otherstages">
+          <summary>Other possible outcomes ({other.length})</summary>
+          <ul className="stagepath">{other.map(row)}</ul>
+        </details>
+      )}
+    </>
   )
 }
 export function InterviewHandoff({ record: r }) {

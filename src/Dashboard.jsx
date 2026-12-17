@@ -6,20 +6,23 @@ import {
   MailCheck,
   Clock3,
   ArrowUpRight,
+  ChevronRight,
+  CircleAlert,
   Plus,
+  UserRoundX,
   CalendarDays,
-  ChevronDown,
   ArrowRight,
   Activity,
   Layers3,
 } from 'lucide-react'
-import { Avatar, Badge, date, Empty, LinkBtn, useCRM } from './ui'
+import { Avatar, Badge, date, Due, Empty, LinkBtn, useCRM } from './ui'
+import { today } from './context'
 export const milestone = (a, s) => a.stage === s || a.history?.some((h) => h.stage === s)
 export function CaseTable({ rows }) {
   const { open } = useCRM()
   return rows.length ? (
     <div className="tablewrap">
-      <table>
+      <table className="casetable">
         <thead>
           <tr>
             <th>Student</th>
@@ -60,7 +63,7 @@ export function CaseTable({ rows }) {
               </td>
               <td>{date(a.updated)}</td>
               <td>
-                <ArrowUpRight size={15} />
+                <ChevronRight size={16} />
               </td>
             </tr>
           ))}
@@ -82,6 +85,10 @@ export function Dashboard() {
     tasks = data.tasks
       .filter((t) => t.status !== 'Done' && (!intake || apps.some((a) => a.id === t.caseId)))
       .sort((a, b) => a.due.localeCompare(b.due))
+  const now = today(),
+    late = tasks.filter((t) => t.due && t.due < now).length,
+    dueToday = tasks.filter((t) => t.due === now).length,
+    unowned = tasks.filter((t) => !t.owner).length
   const notices = data.messages
     .filter(
       (m) =>
@@ -207,6 +214,22 @@ export function Dashboard() {
           </button>
         ))}
       </div>
+      {allowed('tasks') && (
+        <div className="focusstrip" role="group" aria-label="Work that needs attention">
+          {[
+            [CircleAlert, late, 'Overdue', late ? 'red' : 'clear'],
+            [Clock3, dueToday, 'Due today', dueToday ? 'amber' : 'clear'],
+            [UserRoundX, unowned, 'Unassigned', unowned ? 'amber' : 'clear'],
+          ].map(([Icon, n, name, shade]) => (
+            <button key={name} className={shade} onClick={() => nav('tasks', name)}>
+              <Icon size={18} />
+              <b>{n}</b>
+              <span>{name}</span>
+              <ChevronRight size={15} />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="midgrid">
         <section className="card chartcard">
           <div className="cardhead">
@@ -282,24 +305,22 @@ export function Dashboard() {
           </div>
           <div className="attlist">
             {tasks.length ? (
-              tasks.slice(0, 3).map((t, i) => (
+              tasks.slice(0, 4).map((t) => (
                 <button key={t.id} onClick={() => open('tasks', t.id)}>
-                  <span className={'taskicon ti' + i}>
-                    {i === 0 ? (
-                      <Files size={17} />
-                    ) : i === 1 ? (
-                      <CalendarDays size={17} />
-                    ) : (
-                      <MailCheck size={17} />
-                    )}
+                  <span
+                    className={
+                      'taskicon ' + (t.due && t.due < now ? 'late' : t.due === now ? 'soon' : '')
+                    }
+                  >
+                    {t.due && t.due < now ? <CircleAlert size={17} /> : <CalendarDays size={17} />}
                   </span>
                   <span>
                     <b>{t.name}</b>
                     <small>
-                      {t.caseId || 'General task'} · {date(t.due)}
+                      {apps.find((a) => a.id === t.caseId)?.name || t.caseId || 'General task'}
                     </small>
                   </span>
-                  <ChevronDown className="right" size={16} />
+                  <Due value={t.due} />
                 </button>
               ))
             ) : (
@@ -337,7 +358,7 @@ export function Dashboard() {
                   · {date(m.created)}
                 </small>
               </span>
-              <ChevronDown size={16} />
+              <ChevronRight size={16} />
             </button>
           ))}
           {!notices.length && <Empty text="No partner notices yet." />}

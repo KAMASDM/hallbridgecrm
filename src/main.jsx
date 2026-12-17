@@ -28,6 +28,11 @@ import {
   Check,
   LogOut,
   ArrowUpRight,
+  CircleAlert,
+  MessageSquareText,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
 } from 'lucide-react'
 import '@fontsource-variable/dm-sans'
 import './style.css'
@@ -35,7 +40,11 @@ import { auth, load, run, resetPractice, demoMode, demoUser, mode } from './serv
 import { baseRoles, internal, field } from '../functions/lib/catalog'
 import { appliedEnquiry } from '../functions/lib/enquiries.js'
 import { forms, hrTypes, titles } from '../functions/lib/forms'
-import { C, Avatar, Empty, Modal, FormDialog } from './ui'
+import { C, Avatar, Due, Empty, Modal, FormDialog, Tabs } from './ui'
+import { today } from './context'
+import { guardNavigation } from './modal'
+import { CommandPalette } from './CommandPalette'
+import { QuickCreate } from './QuickCreate'
 import Auth, { Brand } from './Auth'
 import { InstallApp } from './InstallApp'
 import { Dashboard } from './Dashboard'
@@ -59,7 +68,7 @@ const groups = [
     'Relationships',
     [
       ['agencies', 'Partner agencies', Building2, 'agencies'],
-      ['messages', 'Communications', MessagesSquare, 'messages'],
+      ['messages', 'Communications', Send, 'messages'],
       ['chat', 'Agency chat', MessagesSquare],
     ],
   ],
@@ -100,16 +109,70 @@ function App() {
     [ready, RD] = useState(false),
     [loading, L] = useState(true),
     [page, P] = useState(location.hash.slice(1) || 'home'),
-    [sub, U] = useState(''),
+    [sub, U] = useState(() => history.state?.sub || ''),
     [filter, F] = useState(''),
     [record, O] = useState(null),
     [spec, V] = useState(null),
     [composeDialog, CP] = useState(null),
     [menu, M] = useState(false),
     [utility, J] = useState(''),
-    [q, Q] = useState(''),
+    [rail, setRail] = useState(() => localStorage.getItem('hb-rail') === 'on'),
+    [scrolled, setScrolled] = useState(false),
     [guide, setGuide] = useState(false),
-    [toast, N] = useState('')
+    [toast, setToast] = useState(null)
+  // Filters and searches survive opening a record and coming back.
+  const listMemory = useRef({})
+  const N = useCallback(
+    (message, tone) =>
+      setToast({
+        at: Date.now(),
+        text: message?.message || String(message),
+        tone: tone || (message instanceof Error ? 'error' : 'ok'),
+      }),
+    [],
+  )
+  const drawer = useRef(null)
+  const menuButton = useRef(null)
+  useEffect(() => {
+    if (!menu) return
+    const node = drawer.current
+    const opener = menuButton.current
+    const wide = matchMedia('(min-width: 901px)')
+    const onResize = () => {
+      if (wide.matches) M(false)
+    }
+    const before = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    node.querySelector('[aria-current="page"], nav button')?.focus()
+    function keys(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        M(false)
+        return
+      }
+      if (e.key !== 'Tab') return
+      const items = [...node.querySelectorAll('button:not(:disabled)')].filter(
+        (el) => el.getClientRects().length,
+      )
+      const first = items[0],
+        last = items.at(-1)
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    node.addEventListener('keydown', keys)
+    wide.addEventListener('change', onResize)
+    return () => {
+      node.removeEventListener('keydown', keys)
+      wide.removeEventListener('change', onResize)
+      document.body.style.overflow = before
+      if (!wide.matches && !document.querySelector('dialog[open]')) opener?.focus()
+    }
+  }, [menu])
   const epoch = useRef(0)
   const refresh = useCallback(async () => {
     const attempt = ++epoch.current
@@ -155,19 +218,39 @@ function App() {
     }
   }, [!!state, refresh])
   useEffect(() => {
+    let position = history.state?.hbPosition ?? 0
+    history.replaceState({ ...history.state, hbPosition: position }, '')
+    let restoring = false
     const h = () => {
-      P(location.hash.slice(1) || 'home')
-      U('')
-      O(null)
-      V(null)
-      CP(null)
-      J('')
-      M(false)
+      const target = history.state?.hbPosition ?? position + 1
+      history.replaceState({ ...history.state, hbPosition: target }, '')
+      if (restoring && target === position) {
+        restoring = false
+        return
+      }
+      guardNavigation(
+        () => {
+          position = target
+          P(location.hash.slice(1) || 'home')
+          U(history.state?.sub || '')
+          O(null)
+          V(null)
+          CP(null)
+          J('')
+          M(false)
+        },
+        () => {
+          if (target === position) return
+          restoring = true
+          history.go(position - target)
+        },
+      )
     }
     window.addEventListener('hashchange', h)
     const key = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault()
+        if (document.querySelector('.discard') || document.querySelector('aside.shown')) return
         J('Search')
       }
     }
@@ -179,9 +262,21 @@ function App() {
   }, [])
   useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => N(''), 3500)
+    const t = setTimeout(() => setToast(null), toast.tone === 'error' ? 8000 : 3500)
     return () => clearTimeout(t)
   }, [toast])
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 56)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  useEffect(() => {
+    const id = page.startsWith('student/') && page.split('/')[1]
+    const name = id
+      ? state?.data.cases.find((r) => r.id === id)?.name || 'Student'
+      : groups.flatMap(([, links]) => links).find(([key]) => key === page)?.[1]
+    document.title = state && name ? name + ' · Hallbridge' : 'Hallbridge · Admissions workspace'
+  }, [page, state])
   if (!ready || loading)
     return (
       <div className="hb-launch" role="status">
@@ -236,7 +331,8 @@ function App() {
                       : true,
     ),
     type = tablist.includes(sub) ? sub : tablist[0] || current
-  function nav(key, filter = '') {
+  function nav(key, filter = '', keep = false) {
+    if (!keep) delete listMemory.current[key]
     F(filter)
     P(key)
     U('')
@@ -454,7 +550,43 @@ function App() {
     baseRoles.find((r) => r[0] === actor.roleId)?.[1] ||
     data.roles.find((r) => r.id === actor.roleId)?.name ||
     'Team member'
-  const count = data.tasks.filter((x) => x.status !== 'Done').length
+  const outstanding = data.tasks
+    .filter((x) => x.status !== 'Done')
+    .sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')))
+  const count = outstanding.length,
+    overdue = outstanding.filter((x) => x.due && x.due < today()).length
+  const start = (fn) => () => {
+    J('')
+    fn()
+  }
+  const creates = [
+    allowed('intake') && {
+      name: 'New application',
+      hint: 'For a registered student',
+      Icon: GraduationCap,
+      run: start(() => create('cases')),
+    },
+    allowed('leads') && {
+      name: 'New enquiry',
+      hint: 'Record a direct student',
+      Icon: UsersRound,
+      run: start(() => create('leads')),
+    },
+    allowed('tasks') && {
+      name: 'New task',
+      hint: 'Assign a follow-up',
+      Icon: ListChecks,
+      run: start(() => create('tasks')),
+    },
+    allowed('messages') && {
+      name: 'Compose message',
+      hint: 'Email or WhatsApp',
+      Icon: MessageSquareText,
+      run: start(() => compose()),
+    },
+  ].filter(Boolean)
+  const place = studentId ? 'Student dashboard' : active[1],
+    section = activeGroups.find(([, links]) => links.includes(active))?.[0] || 'Workspace'
   return (
     <C.Provider
       value={{
@@ -469,14 +601,37 @@ function App() {
         compose,
         notify: N,
         refresh,
+        listMemory,
       }}
     >
-      <div className="shell">
+      <div className={'shell' + (rail ? ' rail' : '')}>
         {menu && (
-          <button aria-label="Close navigation" className="scrim" onClick={() => M(false)} />
+          <button aria-hidden="true" tabIndex={-1} className="scrim" onClick={() => M(false)} />
         )}
-        <aside className={menu ? 'shown' : ''}>
-          <Brand />
+        <aside
+          ref={drawer}
+          id="workspace-sidebar"
+          className={menu ? 'shown' : ''}
+          role={menu ? 'dialog' : undefined}
+          aria-modal={menu || undefined}
+          aria-label={menu ? 'Workspace navigation' : undefined}
+        >
+          {menu && (
+            <button
+              className="icon drawer-close"
+              aria-label="Close navigation"
+              onClick={() => M(false)}
+            >
+              <X size={19} />
+            </button>
+          )}
+          <div className="brandrow">
+            <Brand />
+            <span className="brandname">
+              Hallbridge
+              <small>Education CRM</small>
+            </span>
+          </div>
           <div className="workspacename">
             <span className="wsicon">
               <Building2 size={16} />
@@ -488,21 +643,43 @@ function App() {
               <small>{demoMode() ? 'Sample workspace' : 'Live workspace'}</small>
             </span>
           </div>
-          <nav>
+          <nav aria-label="Main">
             {activeGroups.map(([g, links]) => (
               <div className="navgroup" key={g}>
                 <h3>{g}</h3>
                 {links.map(([k, l, Icon]) => (
-                  <button key={k} className={k === current ? 'active' : ''} onClick={() => nav(k)}>
-                    <Icon size={18} strokeWidth={1.7} />
-                    {l}
+                  <button
+                    key={k}
+                    title={rail ? l : undefined}
+                    className={k === current ? 'active' : ''}
+                    aria-current={k === current ? 'page' : undefined}
+                    onClick={() => nav(k)}
+                  >
+                    <Icon size={18} strokeWidth={1.8} />
+                    <span>{l}</span>
                     {k === 'tasks' && count > 0 && <span className="navcount">{count}</span>}
                   </button>
                 ))}
               </div>
             ))}
           </nav>
-          <button className="profile" onClick={() => J('Account')}>
+          <button
+            className="railtoggle"
+            onClick={() => {
+              setRail(!rail)
+              localStorage.setItem('hb-rail', rail ? 'off' : 'on')
+            }}
+          >
+            {rail ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            <span>{rail ? 'Expand sidebar' : 'Collapse sidebar'}</span>
+          </button>
+          <button
+            className="profile"
+            onClick={() => {
+              M(false)
+              J('Account')
+            }}
+          >
             <Avatar name={actor.name} />
             <span>
               <b>{actor.name}</b>
@@ -511,23 +688,31 @@ function App() {
             <ChevronDown size={15} />
           </button>
         </aside>
-        <main className="workspace">
+        <main inert={menu} className={'workspace' + (scrolled ? ' scrolled' : '')}>
           <header className="top">
-            <button className="icon mobile" aria-label="Open navigation" onClick={() => M(true)}>
-              <Menu size={20} />
+            <button
+              className="icon mobile"
+              aria-label="Open navigation"
+              ref={menuButton}
+              aria-controls="workspace-sidebar"
+              aria-expanded={menu}
+              onClick={() => M(true)}
+            >
+              <Menu size={21} />
             </button>
             <div className="crumb">
-              <img
-                src="/images/hallbridge-mark.webp"
-                alt="Hallbridge Education"
-                width="34"
-                height="33"
-              />
-              Workspace
+              <img src="/images/hallbridge-mark.webp" alt="" width="34" height="33" />
+              <span>{section}</span>
               <ChevronRight size={13} />
-              <b>{studentId ? 'Student dashboard' : active[1]}</b>
+              <b>{place}</b>
             </div>
             <div className="toptools">
+              <button className="searchlaunch" onClick={() => J('Search')}>
+                <Search size={17} />
+                <span>Search workspace</span>
+                <kbd>⌘ K</kbd>
+              </button>
+              <QuickCreate items={creates} />
               <button
                 className="icon"
                 title="My role guide"
@@ -540,25 +725,16 @@ function App() {
                 <BookOpenCheck size={19} />
               </button>
               <button
-                className="searchlaunch"
-                onClick={() => {
-                  J('Search')
-                  Q('')
-                }}
-              >
-                <Search size={15} />
-                Search workspace<kbd>⌘ K</kbd>
-              </button>
-              <button
                 aria-label="Notifications"
                 className="icon bell"
+                title={overdue ? overdue + ' overdue' : 'Notifications'}
                 onClick={() => J('Notifications')}
               >
-                <Bell size={18} />
-                {count > 0 && <i />}
+                <Bell size={19} />
+                {count > 0 && <i className={overdue ? 'urgent' : ''} />}
               </button>
               <button aria-label="Account" className="avatarbtn" onClick={() => J('Account')}>
-                <Avatar size={32} name={actor.name} />
+                <Avatar size={34} name={actor.name} />
               </button>
             </div>
           </header>
@@ -575,38 +751,45 @@ function App() {
               blocked={!!(utility || menu || spec || record || composeDialog)}
             />
             <InstallApp suggest />
-            {tablist.length > 0 && (
-              <div className="tabs areaTabs">
-                {tablist.map((t) => (
-                  <button key={t} className={type === t ? 'on' : ''} onClick={() => U(t)}>
-                    {titles[t] || 'Retention'}
-                  </button>
-                ))}
-              </div>
-            )}
-            {studentId ? (
-              current === 'cases' && data.cases.some((r) => r.id === studentId) ? (
-                <Record
-                  key={studentId + (studentTab || '')}
-                  initialTab={studentTab === 'documents' ? 'Documents' : 'Overview'}
-                  type="cases"
-                  id={studentId}
-                  close={() => nav('cases')}
+            <div className="view" key={page}>
+              {tablist.length > 0 && (
+                <Tabs
+                  className="areaTabs"
+                  label={active[1] + ' sections'}
+                  items={tablist.map((t) => [t, titles[t] || 'Retention'])}
+                  value={type}
+                  change={(t) => {
+                    U(t)
+                    history.replaceState({ ...history.state, sub: t }, '')
+                  }}
                 />
+              )}
+              {studentId ? (
+                current === 'cases' && data.cases.some((r) => r.id === studentId) ? (
+                  <Record
+                    key={studentId + (studentTab || '')}
+                    initialTab={
+                      history.state?.tab || (studentTab === 'documents' ? 'Documents' : 'Overview')
+                    }
+                    type="cases"
+                    id={studentId}
+                    close={() => nav('cases', '', true)}
+                  />
+                ) : (
+                  <Empty text="This application is unavailable in your workspace." />
+                )
+              ) : current === 'home' ? (
+                <Dashboard />
+              ) : current === 'chat' ? (
+                <AgencyChat />
+              ) : current === 'reports' ? (
+                <Reports />
+              ) : type === 'retention' ? (
+                <Retention />
               ) : (
-                <Empty text="This application is unavailable in your workspace." />
-              )
-            ) : current === 'home' ? (
-              <Dashboard />
-            ) : current === 'chat' ? (
-              <AgencyChat />
-            ) : current === 'reports' ? (
-              <Reports />
-            ) : type === 'retention' ? (
-              <Retention />
-            ) : (
-              <RecordList key={type + '-' + filter} type={type} initial={filter} />
-            )}
+                <RecordList key={type + '-' + filter} type={type} initial={filter} />
+              )}
+            </div>
           </div>
           <div className="bottomnav" role="navigation" aria-label="Quick navigation">
             {quickTabs
@@ -619,7 +802,10 @@ function App() {
                   aria-current={current === key ? 'page' : undefined}
                   onClick={() => nav(key)}
                 >
-                  <Icon size={23} strokeWidth={1.8} />
+                  <span className="tabicon">
+                    <Icon size={22} strokeWidth={1.9} />
+                    {key === 'tasks' && count > 0 && <em>{count > 99 ? '99+' : count}</em>}
+                  </span>
                   <span>{label}</span>
                 </button>
               ))}
@@ -631,7 +817,9 @@ function App() {
               aria-current={quickTabs.some(([key]) => key === current) ? undefined : 'true'}
               onClick={() => J('More options')}
             >
-              <CircleUserRound size={23} strokeWidth={1.8} />
+              <span className="tabicon">
+                <CircleUserRound size={22} strokeWidth={1.9} />
+              </span>
               <span>More</span>
             </button>
           </div>
@@ -647,171 +835,175 @@ function App() {
       )}
       {composeDialog && <Composer {...composeDialog} close={() => CP(null)} />}
       {utility && (
-        <Modal title={utility} close={() => J('')}>
-          <div className="pad">
-            {utility === 'More options' ? (
-              <>
-                <button className="listline" onClick={() => J('Account')}>
-                  <span>
-                    {actor.name}
-                    <small>Account</small>
-                  </span>
-                  <Avatar name={actor.name} />
-                </button>
-                {activeGroups.map(([label, items]) => (
-                  <section key={label}>
-                    <h3>{label}</h3>
-                    {items.map(([key, title, Icon]) => (
-                      <button className="listline" key={key} onClick={() => nav(key)}>
-                        <span>{title}</span>
-                        <Icon size={17} />
-                      </button>
-                    ))}
-                  </section>
-                ))}
-                <InstallApp />
-              </>
-            ) : utility === 'Search' ? (
-              <>
-                <label className="search">
-                  <Search size={16} />
-                  <input
-                    autoFocus
-                    placeholder="Search names, references and courses"
-                    value={q}
-                    onChange={(e) => Q(e.target.value)}
-                  />
-                </label>
-                {Object.entries(data)
-                  .flatMap(([t, rows]) =>
-                    rows
-                      .filter(
-                        (r) =>
-                          q &&
-                          [r.id, r.name, r.course, r.subject].some((v) =>
-                            String(v || '')
-                              .toLowerCase()
-                              .includes(q.toLowerCase()),
-                          ),
-                      )
-                      .map((r) => [t, r]),
-                  )
-                  .slice(0, 30)
-                  .map(([t, r]) => (
-                    <button className="listline" key={t + r.id} onClick={() => open(t, r.id)}>
+        <Modal
+          title={utility}
+          close={() => J('')}
+          variant={utility === 'Search' ? 'palette' : 'panel'}
+        >
+          {utility === 'Search' ? (
+            <CommandPalette
+              groups={activeGroups}
+              creates={creates}
+              execute={(run) => {
+                J('')
+                guardNavigation(run)
+              }}
+            />
+          ) : (
+            <div className="pad">
+              {utility === 'More options' ? (
+                <>
+                  <button className="listline" onClick={() => J('Account')}>
+                    <span>
+                      {actor.name}
+                      <small>Account</small>
+                    </span>
+                    <Avatar name={actor.name} />
+                  </button>
+                  {activeGroups.map(([label, items]) => (
+                    <section key={label}>
+                      <h3>{label}</h3>
+                      {items.map(([key, title, Icon]) => (
+                        <button className="listline" key={key} onClick={() => nav(key)}>
+                          <span>{title}</span>
+                          <Icon size={17} />
+                        </button>
+                      ))}
+                    </section>
+                  ))}
+                  <InstallApp />
+                </>
+              ) : utility === 'Notifications' ? (
+                <>
+                  {count > 0 && (
+                    <p className="paneltally">
+                      {overdue > 0 ? <b>{overdue} overdue</b> : 'Nothing overdue'} · {count} open
+                    </p>
+                  )}
+                  {outstanding.slice(0, 40).map((t) => (
+                    <button key={t.id} className="listline" onClick={() => open('tasks', t.id)}>
                       <span>
-                        {r.name || r.subject || r.id}
+                        {t.name}
                         <small>
-                          {titles[t] || t} · {r.id}
+                          {data.cases.find((c) => c.id === t.caseId)?.name || t.caseId || 'General'}
                         </small>
                       </span>
-                      <ChevronRight size={15} />
+                      <Due value={t.due} />
                     </button>
                   ))}
-              </>
-            ) : utility === 'Notifications' ? (
-              <>
-                {data.tasks
-                  .filter((t) => t.status !== 'Done')
-                  .map((t) => (
-                    <button key={t.id} className="listline" onClick={() => open('tasks', t.id)}>
-                      {t.name}
-                      <small>{t.due}</small>
+                  {allowed('tasks') && count > 0 && (
+                    <button className="secondary block" onClick={() => nav('tasks')}>
+                      Open work queue
                     </button>
-                  ))}
-                {!count && <Empty text="No outstanding work." />}
-              </>
-            ) : (
-              <>
-                <h3>{actor.name}</h3>
-                <InstallApp />
-                <p>
-                  {actor.email} · {role}
-                </p>
-                {demoMode() ? (
-                  <>
-                    <label>
-                      Sample role
-                      <select
-                        value={demoUser()}
-                        onChange={(e) => {
-                          sessionStorage.setItem('hb-user', e.target.value)
-                          location.hash = 'home'
-                          location.reload()
-                        }}
-                      >
-                        {samplePeople.map((person) => (
-                          <option key={person.id} value={person.id}>
-                            {baseRoles.find((r) => r[0] === person.roleId)?.[1]} · {person.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {demoUser() === samplePeople[0].email && (
-                      <section>
-                        <h4>Client testing</h4>
-                        <p>
-                          This browser has its own practice records. Course intakes, agency
-                          accounts, roles and settings are kept when you clear or restore practice
-                          records.
-                        </p>
-                        {[true, false].map((restore) => (
-                          <button
-                            key={String(restore)}
-                            className="secondary"
-                            onClick={async () => {
-                              const action = restore
-                                ? 'Restore practice scenarios'
-                                : 'Clear practice records'
-                              if (
-                                !window.confirm(
-                                  action +
-                                    '? This replaces student, chat, HR and activity records in this browser.',
+                  )}
+                  {!count && <Empty text="No outstanding work." />}
+                </>
+              ) : (
+                <>
+                  <h3>{actor.name}</h3>
+                  <InstallApp />
+                  <p>
+                    {actor.email} · {role}
+                  </p>
+                  {demoMode() ? (
+                    <>
+                      <label>
+                        Sample role
+                        <select
+                          value={demoUser()}
+                          onChange={(e) => {
+                            sessionStorage.setItem('hb-user', e.target.value)
+                            location.hash = 'home'
+                            location.reload()
+                          }}
+                        >
+                          {samplePeople.map((person) => (
+                            <option key={person.id} value={person.id}>
+                              {baseRoles.find((r) => r[0] === person.roleId)?.[1]} · {person.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {demoUser() === samplePeople[0].email && (
+                        <section>
+                          <h4>Client testing</h4>
+                          <p>
+                            This browser has its own practice records. Course intakes, agency
+                            accounts, roles and settings are kept when you clear or restore practice
+                            records.
+                          </p>
+                          {[true, false].map((restore) => (
+                            <button
+                              key={String(restore)}
+                              className="secondary"
+                              onClick={async () => {
+                                const action = restore
+                                  ? 'Restore practice scenarios'
+                                  : 'Clear practice records'
+                                if (
+                                  !window.confirm(
+                                    action +
+                                      '? This replaces student, chat, HR and activity records in this browser.',
+                                  )
                                 )
-                              )
-                                return
-                              try {
-                                await resetPractice(restore)
-                                location.reload()
-                              } catch (err) {
-                                N(err.message)
-                              }
-                            }}
-                          >
-                            {restore ? 'Restore practice scenarios' : 'Clear practice records'}
-                          </button>
-                        ))}
-                      </section>
-                    )}
-                    <button className="primary" onClick={() => mode(false)}>
-                      Open live sign-in
-                      <ArrowUpRight size={15} />
+                                  return
+                                try {
+                                  await resetPractice(restore)
+                                  location.reload()
+                                } catch (err) {
+                                  N(err)
+                                }
+                              }}
+                            >
+                              {restore ? 'Restore practice scenarios' : 'Clear practice records'}
+                            </button>
+                          ))}
+                        </section>
+                      )}
+                      <button className="primary" onClick={() => mode(false)}>
+                        Open live sign-in
+                        <ArrowUpRight size={15} />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="secondary"
+                      onClick={async () => {
+                        await signOut(auth)
+                        location.reload()
+                      }}
+                    >
+                      <LogOut size={15} />
+                      Sign out
                     </button>
-                  </>
-                ) : (
-                  <button
-                    className="secondary"
-                    onClick={async () => {
-                      await signOut(auth)
-                      location.reload()
-                    }}
-                  >
-                    <LogOut size={15} />
-                    Sign out
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </Modal>
       )}
-      {toast && (
-        <div role="status" className="toast">
-          <Check size={16} />
-          {toast}
-        </div>
-      )}
+      {toast && <Toast key={toast.at} {...toast} close={() => setToast(null)} />}
     </C.Provider>
+  )
+}
+// Shown in the top layer so a message is never hidden behind an open drawer.
+function Toast({ text, tone, close }) {
+  const ref = useRef(null)
+  useEffect(() => ref.current.showPopover?.(), [])
+  return (
+    <div
+      ref={ref}
+      popover="manual"
+      role={tone === 'error' ? 'alert' : 'status'}
+      className={'toast ' + tone}
+    >
+      {tone === 'error' ? <CircleAlert size={18} /> : <Check size={17} />}
+      <span>{text}</span>
+      <button className="icon" aria-label="Dismiss message" onClick={close}>
+        <X size={15} />
+      </button>
+    </div>
   )
 }
 function Retention() {

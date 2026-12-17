@@ -288,6 +288,12 @@ export function Room({ org, name, admin, actor, app }) {
             value={text}
             disabled={busy}
             onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault()
+                e.currentTarget.form.requestSubmit()
+              }
+            }}
           />
           <div>
             {!app && (
@@ -357,7 +363,7 @@ export default function AgencyChat() {
           </h1>
         </div>
         {admin && !!rooms.length && (
-          <label>
+          <label className="roompick">
             Agency room
             <select
               value={room.id}

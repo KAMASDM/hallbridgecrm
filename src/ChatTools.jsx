@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Fields, useCRM } from './ui'
+import { Fields, FormStatus, jumpTo, useCRM, useFeedback } from './ui'
 import { run, upload } from './service'
 import { actions } from '../functions/lib/catalog'
 import { forms } from '../functions/lib/forms'
@@ -24,18 +24,24 @@ export function InlineCaseForm({ op, app, actor, done, onCancel }) {
     [error, fail] = useState(''),
     [busy, wait] = useState(false)
   const [version] = useState(app.updated)
-  if (!options(app, actor).includes(op))
-    return <small>This form is unavailable at the current stage or for your role.</small>
   const fields =
     op === 'editDraft'
       ? forms.cases.filter((f) => f.key !== 'studentId')
       : documentFields(actions[op].fields, app)
+  const fb = useFeedback(fields, values)
+  if (!options(app, actor).includes(op))
+    return <small>This form is unavailable at the current stage or for your role.</small>
   return (
     <form
       className="chatinline"
+      noValidate
       onSubmit={async (e) => {
         e.preventDefault()
         if (busy) return
+        if (fb.attention.length) {
+          fb.reveal(fb.attention)
+          return jumpTo(fb.attention[0].key, e.currentTarget)
+        }
         wait(true)
         fail('')
         try {
@@ -60,12 +66,17 @@ export function InlineCaseForm({ op, app, actor, done, onCancel }) {
       }}
     >
       <h3>{labels[op]}</h3>
-      <Fields fields={fields} values={values} set={setValues} />
+      <Fields fields={fields} values={values} set={setValues} feedback={fb} />
       {op === 'submit' && <p>Submit {app.id} to the assessment team with its current documents.</p>}
       {op === 'upload' && (
         <small>Already in the checklist? Use Share existing document to reuse that version.</small>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <FormStatus fb={fb} />
       <div>
         <button disabled={busy} className="primary">
           {busy ? 'Saving…' : 'Confirm ' + labels[op].toLowerCase()}
@@ -211,7 +222,11 @@ export function CaseTools({ app, actor, changed }) {
           )}
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
     </section>
   )
 }
@@ -269,7 +284,9 @@ export function FileMarks({ message, pinned, admin, change }) {
             Tags, separated by commas
             <input value={value} onChange={(e) => setValue(e.target.value)} />
           </label>
-          <button disabled={busy}>Save tags</button>
+          <button className="secondary" disabled={busy}>
+            Save tags
+          </button>
         </form>
       )}
       {error && <small role="alert">{error}</small>}

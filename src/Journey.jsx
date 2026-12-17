@@ -4,7 +4,8 @@ import React, { useState } from 'react'
 import { actions, stages, field } from '../functions/lib/catalog'
 import { documentFields } from '../functions/lib/documents'
 import { reviewBands, offerEstimate } from '../functions/lib/admissions'
-import { useCRM, date } from './ui'
+import { useCRM, date, Due } from './ui'
+import { present } from './context'
 export function transitionFields(fields, internal, assign) {
   return internal
     ? [
@@ -17,7 +18,9 @@ export function transitionFields(fields, internal, assign) {
     : fields
 }
 export function JourneyBoard({ rows }) {
-  const { data, actor, allowed, form, command, open } = useCRM()
+  const { data, actor, allowed, form, command, open, notify } = useCRM()
+  const [dragging, drag] = useState(null),
+    [over, hover] = useState('')
   const columns = [...new Set([...stages, ...rows.map((r) => r.stage)])]
   function moves(r) {
     return Object.entries(actions).filter(
@@ -52,6 +55,7 @@ export function JourneyBoard({ rows }) {
       save: (d) => command('cases', op, d, r),
     })
   }
+  const targets = dragging ? moves(dragging).map(([, a]) => a.to) : []
   return (
     <div className="journeyboard" aria-label="Application stages">
       {columns.map((stage) => {
@@ -59,23 +63,46 @@ export function JourneyBoard({ rows }) {
         return (
           <section
             key={stage}
-            className="journeycol"
-            onDragOver={(e) => e.preventDefault()}
+            className={
+              'journeycol' +
+              (cards.length ? '' : ' vacant') +
+              (dragging && targets.includes(stage) ? ' target' : '') +
+              (dragging && over === stage ? ' over' : '')
+            }
+            onDragOver={(e) => {
+              e.preventDefault()
+              if (over !== stage) hover(stage)
+            }}
             onDrop={(e) => {
               e.preventDefault()
+              drag(null)
               const r = rows.find((x) => x.id === e.dataTransfer.getData('text/plain'))
               const options = r && moves(r).filter(([, a]) => a.to === stage)
               if (options?.length === 1) move(r, options[0][0])
+              else if (r && r.stage !== stage)
+                notify(
+                  options.length
+                    ? 'More than one action leads to ' + stage + '. Use Update stage on the card.'
+                    : r.name + ' can’t move from ' + r.stage + ' to ' + stage + '.',
+                  'error',
+                )
             }}
           >
             <h3>
-              {stage} <small>{cards.length}</small>
+              <span>{stage}</span> <small>{cards.length}</small>
             </h3>
             {cards.map((r) => (
               <article
                 key={r.id}
                 draggable={moves(r).length > 0}
-                onDragStart={(e) => e.dataTransfer.setData('text/plain', r.id)}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('text/plain', r.id)
+                  drag(r)
+                }}
+                onDragEnd={() => {
+                  drag(null)
+                  hover('')
+                }}
               >
                 <button className="rowbtn" onClick={() => open('cases', r.id)}>
                   {r.name}
@@ -83,7 +110,10 @@ export function JourneyBoard({ rows }) {
                 <small>
                   {r.course} · {r.intake}
                 </small>
-                <p>{r.owner || 'Unassigned'}</p>
+                <p>
+                  {r.owner ? present('owner', r.owner, data.members) : 'Unassigned'}
+                  {r.due && !r.closed && <Due value={r.due} />}
+                </p>
                 {moves(r).length > 0 && (
                   <select
                     aria-label={'Update stage for ' + r.name}
@@ -113,7 +143,7 @@ export function AdmissionEstimate({ record: r }) {
   const band = matched ? r.entryProfile : ''
   const { offers, decisions, percent } = offerEstimate(r, data.cases, data.courses, band)
   return (
-    <section className="journeypanel">
+    <section className="journeypanel panel">
       <h3>Admission estimate</h3>
       <p>
         {course?.academicEntry ||
@@ -164,7 +194,7 @@ export function AdmissionEstimate({ record: r }) {
   )
 }
 export function StageThreads({ record: r, notes }) {
-  const { form, command } = useCRM()
+  const { data, form, command } = useCRM()
   const reply = (parent) =>
     form({
       title: parent ? 'Reply to stage note' : 'Start stage thread',
@@ -184,10 +214,12 @@ export function StageThreads({ record: r, notes }) {
       {roots.map((root) => (
         <article className="thread" key={root.id}>
           <h3>{root.stage || 'Earlier notes'}</h3>
-          {root.nextOwner && <small>Handover to {root.nextOwner}</small>}
+          {root.nextOwner && (
+            <small>Handover to {present('owner', root.nextOwner, data.members)}</small>
+          )}
           {[root, ...entries.filter((n) => n.threadId === root.id)].map((n) => (
             <div className={n.parentId ? 'reply' : 'note'} key={n.id}>
-              <b>{n.actor}</b>
+              <b>{present('owner', n.actor, data.members)}</b>
               <small>
                 {date(n.created)}
                 {n.parentId

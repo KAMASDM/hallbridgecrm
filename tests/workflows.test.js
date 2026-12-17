@@ -761,3 +761,88 @@ test('reviewed agency can approve and invite its named contact once', async () =
   assert.equal(mail[0].status, 'Queued')
   assert.match(mail[0].html, /action=activate/)
 })
+
+test('super admin overrides bypass the normal journey, record the reason and reconcile work', async () => {
+  const { createApplication, db, admin, student, data } = fixture()
+  const email = 'hallbridgedevelopment@gmail.com'
+  db.put('members', { ...admin, id: email, email, roleId: 'administrator', status: 'Active' })
+  const owner = await identity(db, email)
+  const employee = await identity(db, admin.email)
+  assert.ok(owner.superAdmin)
+  assert.equal(employee.superAdmin, false)
+  const id = await createApplication(student)
+  const override = async (actor, target, reason, version) =>
+    command(
+      db,
+      actor,
+      {
+        type: 'cases',
+        op: 'override',
+        id,
+        version: version || (await db.get('cases', id)).updated,
+        data: { target, reason, superAdmin: true },
+      },
+      new Date().toISOString(),
+      () => crypto.randomUUID(),
+    )
+  await assert.rejects(override(employee, 'CAS issued', 'Testing'), /Super admin/)
+  await assert.rejects(override(owner, 'CAS issued', ''), /reason/)
+  await assert.rejects(override(owner, 'CAS issued', 'Testing', 'stale'), /changed/)
+  await assert.rejects(override(owner, 'Unknown', 'Testing'), /Invalid/)
+  await override(owner, 'PCI failed', 'University recorded a final failure')
+  assert.ok((await db.get('cases', id)).closed)
+  await override(owner, 'Mock PCI 2', 'University reopened the interview slot')
+  const row = await db.get('cases', id)
+  assert.equal(row.closed, null)
+  assert.equal(row.finalPciFailure, false)
+  assert.equal(row.history.at(-1).from, 'PCI failed')
+  assert.ok(
+    (await db.find('tasks', 'caseId', id)).some(
+      (t) => t.operation === 'formalBooking' && t.status === 'To do',
+    ),
+  )
+  await override(owner, 'CAS issued', 'CAS issued externally and confirmed')
+  assert.equal((await db.get('cases', id)).stage, 'CAS issued')
+  assert.ok(
+    [...data.audit.values()].some(
+      (e) => e.before === 'Mock PCI 2' && e.after === 'CAS issued' && e.email === email,
+    ),
+  )
+  assert.ok(
+    (await db.find('tasks', 'caseId', id)).some(
+      (t) => t.operation === 'formalBooking' && t.status === 'Done',
+    ),
+  )
+})
+
+test('a super admin can reopen a closed enquiry and its follow-up', async () => {
+  const { act, db, admin, student } = fixture()
+  const id = await act('leads', 'create', {
+    ...student,
+    source: 'Fair',
+    interest: 'Management',
+    owner: admin.email,
+    next: 'Call student',
+    due: '2026-12-20',
+  })
+  await act('leads', 'status', { status: 'Closed', reason: 'Requested closure' }, id)
+  const closed = await db.get('leads', id)
+  await command(
+    db,
+    { ...admin, superAdmin: true },
+    {
+      type: 'leads',
+      op: 'override',
+      id,
+      version: closed.updated,
+      data: { target: 'Contacted', reason: 'Student called back' },
+    },
+    '2026-12-17T08:00:00Z',
+    () => crypto.randomUUID(),
+  )
+  const reopened = await db.get('leads', id)
+  assert.equal(reopened.status, 'Contacted')
+  assert.equal(reopened.closed, null)
+  assert.equal(reopened.history.at(-1).reason, 'Student called back')
+  assert.ok((await db.find('tasks', 'leadId', id)).some((task) => task.status === 'To do'))
+})
