@@ -735,3 +735,29 @@ test('information requests, final decisions and post-offer evidence preserve the
   assert.equal(stopped.stage, 'Not proceeding')
   assert.equal(stopped.history.at(-1).reason, 'Student postponed studies')
 })
+
+test('reviewed agency can approve and invite its named contact once', async () => {
+  const { db, act, admin } = fixture()
+  const id = 'agency-invite'
+  db.put('agencies', {
+    id,
+    name: 'Test agency',
+    org: 'hallbridge',
+    status: 'In review',
+    contact: 'First adviser',
+    email: 'first@example.test',
+  })
+  const invite = (actor) =>
+    act('agencies', 'inviteAdministrator', { reason: 'Approved for onboarding' }, id, actor)
+  await assert.rejects(invite({ ...admin, grants: ['agencies'] }))
+  await invite(admin)
+  assert.equal((await db.get('agencies', id)).status, 'Active')
+  const member = await db.get('members', 'first@example.test')
+  assert.equal(member.org, id)
+  assert.equal(member.roleId, 'partner')
+  await assert.rejects(invite(admin), /already/)
+  const mail = await db.find('messages', 'destination', member.email)
+  assert.equal(mail.length, 1)
+  assert.equal(mail[0].status, 'Queued')
+  assert.match(mail[0].html, /action=activate/)
+})

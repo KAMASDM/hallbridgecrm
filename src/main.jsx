@@ -413,13 +413,15 @@ function App() {
       kicker: titles[type],
       fields,
       nextHint:
-        type === 'leads'
-          ? 'Your assigned adviser follows up here. Once the student registers, update the enquiry to Applied. Choose Start application on this enquiry to select a programme and upload documents.'
-          : type === 'roles'
-            ? 'After saving, assign this role in Team members.'
-            : type === 'members'
-              ? 'The invitee will receive an activation email and then verify their address.'
-              : undefined,
+        type === 'agencies'
+          ? 'Saving creates an agency in review. Open the agency and choose Approve and invite administrator to email its named contact.'
+          : type === 'leads'
+            ? 'Your assigned adviser follows up here. Once the student registers, update the enquiry to Applied. Choose Start application on this enquiry to select a programme and upload documents.'
+            : type === 'roles'
+              ? 'After saving, assign this role in Team members.'
+              : type === 'members'
+                ? 'The invitee will receive an activation email and then verify their address.'
+                : undefined,
       initial: {
         org: actor.org,
         ...(type === 'courses' ? { university: 'York St John University' } : {}),

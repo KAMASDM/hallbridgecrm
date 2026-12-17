@@ -720,6 +720,32 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
     )
   if (['cases', 'leads', 'agencies'].includes(type) && allowed('messages'))
     add('Compose message', () => compose(type, r))
+  if (
+    type === 'agencies' &&
+    actor.org === internal &&
+    allowed('agencies') &&
+    allowed('access') &&
+    ['In review', 'Active'].includes(r.status) &&
+    !data.members.some((m) => m.email === r.email)
+  ) {
+    const label =
+      r.status === 'Active' ? 'Invite agency administrator' : 'Approve and invite administrator'
+    add(label, () =>
+      form({
+        title: label,
+        kicker: r.name,
+        fields: [f('reason', 'Decision reason', 'textarea')],
+        nextHint:
+          'Send an activation email to ' +
+          r.email +
+          ' for ' +
+          r.contact +
+          ' to manage this agency.',
+        submit: label,
+        save: (d) => command(type, 'inviteAdministrator', d, r),
+      }),
+    )
+  }
   if (type === 'agencies' && allowed('agencies'))
     for (const s of ['Active', 'Blocked', 'Declined'].filter((x) => x !== r.status))
       add(s === 'Active' ? 'Approve or reinstate' : s, () =>

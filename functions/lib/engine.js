@@ -1871,7 +1871,35 @@ export async function command(db, a, c, now, id, approved = false) {
         result = update(type, r, { status: input.status })
       }
     } else if (type === 'agencies') {
-      if (c.op === 'editProfile') {
+      if (c.op === 'inviteAdministrator') {
+        must(org === internal && has(a, 'agencies') && has(a, 'access'))
+        must(
+          ['In review', 'Active'].includes(r.status),
+          'Review this agency’s status before inviting a contact',
+        )
+        const email = norm(r.email)
+        must(email && r.contact, 'Add a named contact and invitation email first')
+        must(
+          !(await db.get('members', email)),
+          'This contact already has a workspace account. Review Team members.',
+        )
+        const reason = validate(
+          [{ key: 'reason', label: 'Decision reason', type: 'textarea', required: true }],
+          input,
+        ).reason
+        result = update(type, r, { status: 'Active', reason, authorisedBy: actor, effective: now })
+        await command(
+          db,
+          a,
+          {
+            type: 'members',
+            op: 'create',
+            data: { org: r.id, email, name: r.contact, roleId: 'partner' },
+          },
+          now,
+          id,
+        )
+      } else if (c.op === 'editProfile') {
         need(a, 'agencies')
         must(org === internal)
         const d = validate(forms.agencies, input)
