@@ -18,7 +18,7 @@ export const stageActions = {
   [waitingOffer]: ['universityOffer', 'reject', 'dropout'],
   'Conditional Offer Issued': ['mock'],
   'Mock PCI 1': ['mockTwo'],
-  'Mock PCI 2': ['formalBooking', 'mockThree'],
+  'Mock PCI 2': ['formalBooking'],
   'Mock PCI 3': ['formalBooking'],
   'Formal PCI': ['pci'],
   [pciResults[2]]: ['resit'],
@@ -53,7 +53,17 @@ export const destinations = {
   cas: 'CAS Issued',
   visa: 'Visa Applied',
 }
+export function isMockDecision(op) {
+  return op === 'mockTwo' || op === 'formalBooking' || op === 'mockThree'
+}
+export function mockDestination(stage, result) {
+  if (result === 'Passed') return 'Formal PCI'
+  if (result === 'Failed')
+    return ['Mock PCI', 'Mock PCI 1'].includes(stage) ? 'Mock PCI 2' : 'Mock PCI 3'
+  return stage
+}
 export function workflowDestination(op, values, target, current) {
+  if (isMockDecision(op)) return mockDestination(current, values.mockResult)
   if (op === 'pci')
     return values.result?.startsWith('Cleared') ? 'UCO Documents Pending' : values.result
   if (op === 'outcome' || op === 'enrol') return values.result

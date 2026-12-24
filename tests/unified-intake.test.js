@@ -108,8 +108,24 @@ test('unified intake, duplicate passport, optional UG, course history and both p
   await run('universityOffer', { date })
   await assert.rejects(run('unconditional', { date }), /unavailable/)
   await run('mock', booking)
-  await run('mockTwo', { ...booking, feedback: 'First mock complete' })
-  await run('mockThree', { ...booking, feedback: 'Further preparation' })
+  const firstPass = 'passed-first-mock'
+  db.put('cases', { ...(await row()), id: firstPass })
+  await assert.rejects(run('mockTwo', { ...booking, feedback: 'Missing outcome' }))
+  await run('mockTwo', { ...booking, feedback: 'Ready', mockResult: 'Passed' }, admin, firstPass)
+  assert.equal((await db.get('cases', firstPass)).stage, 'Formal PCI')
+  assert.deepEqual(
+    (await db.find('tasks', 'caseId', firstPass))
+      .filter((t) => t.workflowJob && t.status !== 'Done')
+      .map((t) => t.operation),
+    ['pci'],
+  )
+  await run('mockTwo', { ...booking, feedback: 'First mock complete', mockResult: 'Failed' })
+  assert.equal((await row()).stage, 'Mock PCI 2')
+  await run('formalBooking', { ...booking, feedback: 'Further preparation', mockResult: 'Failed' })
+  assert.equal((await row()).stage, 'Mock PCI 3')
+  await run('formalBooking', { feedback: 'Needs review', mockResult: 'Failed' })
+  assert.equal((await row()).stage, 'Mock PCI 3')
+  assert.equal((await row()).history.at(-1).mockResult, 'Failed')
   await run('formalBooking', { ...booking, feedback: 'Ready', mockResult: 'Passed' })
   await assert.rejects(
     run('pci', { result: 'Cleared – Second Attempt', date, notes: 'Wrong attempt' }),

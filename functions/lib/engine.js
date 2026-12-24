@@ -1,4 +1,5 @@
 import {
+  isMockDecision,
   journeyStages,
   received,
   legacyStageMap,
@@ -176,6 +177,7 @@ export function visible(a, t, r) {
 export function validate(fields, input) {
   const data = {}
   for (const f of fields) {
+    if (f.hideOnFailedMock && input.mockResult === 'Failed') continue
     const v = input[f.key]
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) {
       must(!f.required, 'Enter ' + f.label.toLowerCase())
@@ -296,6 +298,20 @@ export async function workspaceCommand(db, admin, preview, c, now, id) {
     ),
   )
   return result
+}
+const legacyMockTaskNames = {
+  'Mock PCI': ['Book second Delhi mock', 'Mock PCI 1 feedback and booking'],
+  'Mock PCI 1': [
+    'Book second Delhi mock',
+    'Record Mock PCI 1 feedback',
+    'Mock PCI 1 feedback and booking',
+  ],
+  'Mock PCI 2': [
+    'Book online pre-CAS interview',
+    'Record mock feedback and book Formal PCI',
+    'Mock PCI 2 feedback and booking',
+  ],
+  'Mock PCI 3': ['Book online pre-CAS interview', 'Record mock feedback and book Formal PCI'],
 }
 export async function command(db, a, c, now, id, approved = false) {
   const date = now.slice(0, 10),
@@ -1887,7 +1903,9 @@ export async function command(db, a, c, now, id, approved = false) {
           org: internal,
         })
       } else {
-        p.stage = act.to || p.stage || r.stage
+        p.stage = isMockDecision(c.op)
+          ? workflowDestination(c.op, d, act.to, r.stage)
+          : act.to || p.stage || r.stage
         if (override) {
           p.stage = d.target
           p.closed = null
@@ -1984,7 +2002,10 @@ export async function command(db, a, c, now, id, approved = false) {
         p.history = [
           ...r.history,
           ...(uid ? [uid] : []),
-          event(act.label, { ...publicUpdate, stage: p.stage }),
+          event(isMockDecision(c.op) ? r.stage + ' outcome' : act.label, {
+            ...publicUpdate,
+            stage: p.stage,
+          }),
         ]
         if (c.op === 'payment' && !d.paymentStatus && d.verification === 'Verified') {
           const band = paidBand({ ...r, history: p.history })
@@ -2119,29 +2140,29 @@ export async function command(db, a, c, now, id, approved = false) {
           const task = await db.get('tasks', r.id + '_request_' + d.document)
           if (task) update('tasks', task, { status: 'Done' })
         }
-        const notification = {
-          outstanding: 'documents',
-          requestEvidence: 'documents',
-          unconditional: 'universityOffer',
-          mockTwo: 'mock',
-          formalBooking: 'interviewBooking',
-          resit: 'interviewBooking',
-          depositReview: 'financeRequest',
-          notProceeding: 'decision',
-          withdrawOffer: 'decision',
-          query: 'documents',
-          offer: 'offer',
-          universityOffer: 'universityOffer',
-          revise: 'offer',
-          mock: 'mock',
-          pci: !r.studentIntake && d.result === 'Passed' ? 'depositReminder' : 'pci',
-          payment: 'payment',
-          cas: 'cas',
-          outcome: 'visa',
-          travel: 'travel',
-          enrol: 'travel',
-          reject: 'decision',
-        }[c.op]
+        const notification = isMockDecision(c.op)
+          ? d.appointment && (p.stage === 'Formal PCI' ? 'interviewBooking' : 'mock')
+          : {
+              outstanding: 'documents',
+              requestEvidence: 'documents',
+              unconditional: 'universityOffer',
+              resit: 'interviewBooking',
+              depositReview: 'financeRequest',
+              notProceeding: 'decision',
+              withdrawOffer: 'decision',
+              query: 'documents',
+              offer: 'offer',
+              universityOffer: 'universityOffer',
+              revise: 'offer',
+              mock: 'mock',
+              pci: !r.studentIntake && d.result === 'Passed' ? 'depositReminder' : 'pci',
+              payment: 'payment',
+              cas: 'cas',
+              outcome: 'visa',
+              travel: 'travel',
+              enrol: 'travel',
+              reject: 'decision',
+            }[c.op]
         if (notification) {
           const detail = [
             c.op === 'outstanding' ? d.notes : '',
@@ -2150,6 +2171,7 @@ export async function command(db, a, c, now, id, approved = false) {
             d.appointment,
             d.timezone,
             d.conditions,
+            d.mockResult,
             d.result,
           ]
             .filter(Boolean)
@@ -2523,7 +2545,11 @@ export async function command(db, a, c, now, id, approved = false) {
         'The application changed. Refresh and try again.',
       )
       must(
-        currentJobs(app).some(([name, , , , op]) => name === r.workflowJob && op === r.operation),
+        currentJobs(app).some(
+          ([name, , , , op]) =>
+            op === r.operation &&
+            (name === r.workflowJob || legacyMockTaskNames[app.stage]?.includes(r.workflowJob)),
+        ),
         'The application has moved on',
       )
       await command(

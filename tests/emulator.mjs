@@ -421,7 +421,7 @@ await leadCommand(
   'perform',
   {
     caseVersion: (await application()).updated,
-    values: { ...appointment, feedback: 'First mock complete' },
+    values: { ...appointment, feedback: 'First mock complete', mockResult: 'Failed' },
   },
   task.id,
 )

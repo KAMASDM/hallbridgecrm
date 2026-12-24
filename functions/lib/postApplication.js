@@ -82,6 +82,7 @@ export const workflowJobs = [
   ['Book Mock PCI 1', 'Conversion', offerStages, 5, 'mock'],
   ['Mock PCI 1 feedback and booking', 'Conversion', ['Mock PCI', 'Mock PCI 1'], 7, 'mockTwo'],
   ['Mock PCI 2 feedback and booking', 'Conversion', ['Mock PCI 2'], 7, 'formalBooking'],
+  ['Mock PCI 3 feedback', 'Conversion', ['Mock PCI 3'], 7, 'formalBooking'],
   ['Formal PCI result', 'Conversion', ['Formal PCI'], 7, 'pci'],
   ['PCI resit result', 'Conversion', ['Retest approved', 'PCI resit'], 7, 'pci'],
   [
@@ -133,6 +134,21 @@ export const workflowJobs = [
 ]
 export function currentJobs(r) {
   if (r.closed) return []
+  if (
+    (r.studentIntake || r.applicationWorkflow) &&
+    ['Mock PCI', 'Mock PCI 1', 'Mock PCI 2', 'Mock PCI 3'].includes(r.stage)
+  ) {
+    const round = Number(r.stage.slice(-1)) || 1
+    return [
+      [
+        'Record Mock PCI ' + round + ' outcome',
+        'Conversion',
+        [r.stage],
+        3,
+        round === 1 ? 'mockTwo' : 'formalBooking',
+      ],
+    ]
+  }
   if (r.applicationWorkflow || r.stage === received) {
     let op = stageActions[r.stage]?.[0]
     const labels = {
@@ -142,8 +158,6 @@ export function currentJobs(r) {
       ysj: 'Submit application to YSJ',
       universityOffer: 'Record conditional offer letter',
       mock: 'Book Mock PCI 1',
-      mockTwo: 'Record Mock PCI 1 feedback',
-      formalBooking: 'Record mock feedback and book Formal PCI',
       pci: 'Record Formal PCI result',
       resit: 'Book second Formal PCI attempt',
       awaitUco: 'Review UCO documents',
@@ -184,13 +198,6 @@ export function currentJobs(r) {
       ],
       ['Issue conditional offer', 'Admissions', ['Accepted'], 'offer'],
       ['Book Delhi mock interview', 'Conversion', ['Conditional offer', 'Offer received'], 'mock'],
-      ['Book second Delhi mock', 'Conversion', ['Mock PCI', 'Mock PCI 1'], 'mockTwo'],
-      [
-        'Book online pre-CAS interview',
-        'Conversion',
-        ['Mock PCI 2', 'Mock PCI 3'],
-        'formalBooking',
-      ],
       [
         'Record online pre-CAS result',
         'Conversion',
@@ -237,6 +244,7 @@ export function hasOffer(r) {
   )
 }
 export function availableDecision(r, op) {
+  if (op === 'mockThree') return false
   if (op === 'updateJourney') return !r.applicationWorkflow && !r.closed && !r.finalPciFailure
   if (op === 'payment' || op === 'paymentStatus') return true
   if (r.applicationWorkflow || r.stage === received) {

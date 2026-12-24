@@ -1,4 +1,4 @@
-import { pciResults, enrolmentStatuses } from './applicationWorkflow.js'
+import { isMockDecision, pciResults, enrolmentStatuses } from './applicationWorkflow.js'
 import { checks } from './postApplication.js'
 // Stored document names are stable keys shared by the portal and the callable API.
 const core = [
@@ -90,19 +90,6 @@ export function documentFields(fields, record, op) {
   if (record.studentIntake && op) {
     if (op !== 'upload')
       fields = fields.map((f) => (f.type === 'file' ? { ...f, required: false } : f))
-    if (op === 'formalBooking')
-      fields = [
-        ...fields.map((f) =>
-          f.key === 'feedback' ? { ...f, label: 'Delhi mock feedback', mockRound: undefined } : f,
-        ),
-        {
-          key: 'mockResult',
-          label: 'Mock interview outcome',
-          type: 'select',
-          options: ['Passed'],
-          required: true,
-        },
-      ]
     if (op === 'unconditional')
       fields = [
         ...fields,
@@ -128,16 +115,33 @@ export function documentFields(fields, record, op) {
             ? enrolmentStatuses
             : null
     if (results) fields = fields.map((f) => (f.key === 'result' ? { ...f, options: results } : f))
-    if (op === 'formalBooking')
-      fields = fields.map((f) =>
-        f.key === 'feedback'
-          ? {
-              ...f,
-              label: record.stage + ' feedback',
-              mockRound: record.stage === 'Mock PCI 2' ? 2 : undefined,
-            }
-          : f,
-      )
+  }
+  if (isMockDecision(op)) {
+    const round = Number(record.stage.slice(-1)) || 1
+    fields = [
+      {
+        key: 'mockResult',
+        label: 'Mock PCI ' + round + ' outcome',
+        type: 'select',
+        options: ['Passed', 'Failed'],
+        required: true,
+      },
+      ...fields.map((field) => {
+        if (field.key === 'feedback')
+          return {
+            ...field,
+            label: 'Mock PCI ' + round + ' feedback',
+            mockRound: round < 3 ? round : undefined,
+          }
+        if (['appointment', 'owner', 'timezone'].includes(field.key))
+          return {
+            ...field,
+            label: 'Next interview · ' + field.label,
+            hideOnFailedMock: round === 3,
+          }
+        return field
+      }),
+    ]
   }
   const legacy = [...(record.required || []), ...Object.keys(record.docs || {})].includes(
     'Other evidence',

@@ -1,4 +1,10 @@
-import { destinations, journeyStages, stageActions } from '../functions/lib/applicationWorkflow.js'
+import {
+  isMockDecision,
+  mockDestination,
+  destinations,
+  journeyStages,
+  stageActions,
+} from '../functions/lib/applicationWorkflow.js'
 import { availableDecision } from '../functions/lib/postApplication.js'
 import { afterAction } from './nextStep'
 import React, { useState } from 'react'
@@ -39,7 +45,14 @@ export function JourneyBoard({ rows }) {
           (a.to || ['pci', 'outcome', 'enrol', 'unconditional'].includes(op)),
       )
   }
-  function move(r, op) {
+  function targetResult(r, stage) {
+    return stage === 'Formal PCI'
+      ? 'Passed'
+      : mockDestination(r.stage, 'Failed') === stage
+        ? 'Failed'
+        : undefined
+  }
+  function move(r, op, mockResult) {
     const action = actions[op]
     const fields = documentFields(action.fields, r, op)
     const control = data.controls.find((c) => c.operation === op)
@@ -54,6 +67,7 @@ export function JourneyBoard({ rows }) {
       kicker: r.name,
       fields: transitionFields(fields, actor.org === 'hallbridge', allowed('assign')),
       initial: {
+        mockResult,
         timezone: 'Asia/Kolkata',
         currency: 'GBP',
         tuition: r.tuitionPence ? r.tuitionPence / 100 : '',
@@ -62,7 +76,11 @@ export function JourneyBoard({ rows }) {
       save: (d) => command('cases', op, d, r),
     })
   }
-  const targets = dragging ? moves(dragging).map(([, a]) => a.to) : []
+  const targets = dragging
+    ? moves(dragging).flatMap(([op, a]) =>
+        isMockDecision(op) ? ['Formal PCI', mockDestination(dragging.stage, 'Failed')] : [a.to],
+      )
+    : []
   return (
     <div className="journeyboard" aria-label="Application stages">
       {columns.map((stage) => {
@@ -84,8 +102,17 @@ export function JourneyBoard({ rows }) {
               e.preventDefault()
               drag(null)
               const r = rows.find((x) => x.id === e.dataTransfer.getData('text/plain'))
-              const options = r && moves(r).filter(([, a]) => a.to === stage)
-              if (options?.length === 1) move(r, options[0][0])
+              const options =
+                r &&
+                moves(r).filter(([op, a]) =>
+                  isMockDecision(op) ? targetResult(r, stage) : a.to === stage,
+                )
+              if (options?.length === 1)
+                move(
+                  r,
+                  options[0][0],
+                  isMockDecision(options[0][0]) ? targetResult(r, stage) : undefined,
+                )
               else if (r && r.stage !== stage)
                 notify(
                   options.length

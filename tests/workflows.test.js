@@ -128,12 +128,16 @@ test('direct enquiry converts, documents are versioned, retest and visa evidence
     'perform',
     {
       caseVersion: (await db.get('cases', id)).updated,
-      values: { ...appointment, feedback: 'Prepared' },
+      values: { ...appointment, feedback: 'Prepared', mockResult: 'Failed' },
     },
     mockTask.id,
   )
   assert.equal((await db.get('tasks', mockTask.id)).status, 'Done')
-  await step('formalBooking', { ...appointment, feedback: 'Ready for formal interview' })
+  await step('formalBooking', {
+    ...appointment,
+    feedback: 'Ready for formal interview',
+    mockResult: 'Passed',
+  })
   await step('pci', { result: 'Pending', notes: 'Awaiting decision', date: '2026-12-15' })
   await step('resit', { ...appointment, reason: 'University requires another interview' })
   await assert.rejects(step('resit', appointment), /stage/)

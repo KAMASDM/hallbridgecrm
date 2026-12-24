@@ -172,10 +172,12 @@ export function InterviewHandoff({ record: r }) {
         team. An officer chooses the date, time and interview owner in <b>Book Mock PCI 1</b>.
       </p>
       <ol>
-        <li>Mock PCI 1 — give feedback and book the second mock.</li>
         <li>
-          Mock PCI 2 — record feedback and book a third mock if needed. After a pass, book online
-          pre-CAS.
+          Record Passed or Failed after each mock. A pass at any round leads directly to Formal PCI.
+        </li>
+        <li>
+          After a failed first or second mock, book the next mock. A failed third mock stays at Mock
+          PCI 3 for review.
         </li>
         <li>
           Online pre-CAS — record the result. A second attempt is available after the first

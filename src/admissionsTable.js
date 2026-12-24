@@ -15,6 +15,7 @@ export const applicationColumns = {
 }
 export const applicationExportColumns = {
   ...applicationColumns,
+  conditions: 'Conditions',
   conditionComments: 'Conditions and comments',
   pciResult: 'Formal PCI result',
   paidAmount: 'Verified paid amount (GBP)',
@@ -34,8 +35,16 @@ export function conditionComments(app) {
         (e.notes || e.reason))
     return comment ? [comment] : []
   })
-  if (app?.conditions && !comments.includes(app.conditions)) comments.push(app.conditions)
-  return comments.join('\n')
+  return [
+    ...new Set(
+      [
+        ...comments,
+        ...(app?.outstandingInfo || []),
+        app?.docs?.['Offer condition documents']?.reason,
+        app?.conditions,
+      ].filter(Boolean),
+    ),
+  ].join('\n')
 }
 export const enquiryColumns = {
   name: 'Student Name',
@@ -78,6 +87,11 @@ export function admissionsRows(type, rows, data) {
       taskName: type === 'tasks' ? row.name : '',
       studentId: app?.studentId,
       universityStudentId: app?.universityStudentId,
+      conditions:
+        app?.conditions ||
+        (app?.docs?.['Offer condition documents']?.status === 'Requested'
+          ? app.docs['Offer condition documents'].reason
+          : ''),
       conditionComments: conditionComments(app),
       paidAmount: app ? (paidPence(app) / 100).toFixed(2) : '',
       paymentStatus: app?.paymentStatus || (app && paidBand(app)) || '',

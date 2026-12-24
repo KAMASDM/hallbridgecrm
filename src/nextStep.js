@@ -1,4 +1,9 @@
-import { received, workflowDestination } from '../functions/lib/applicationWorkflow.js'
+import {
+  isMockDecision,
+  mockDestination,
+  received,
+  workflowDestination,
+} from '../functions/lib/applicationWorkflow.js'
 import { paidPence, financeEvidenceMet, currentJobs } from '../functions/lib/postApplication.js'
 import { actions } from '../functions/lib/catalog.js'
 
@@ -33,9 +38,9 @@ const milestones = [
   [
     ['Mock PCI', 'Mock PCI 1'],
     'mockTwo',
-    'Record feedback from the first mock and book Mock PCI 2.',
+    'Record the first mock outcome and book the next interview.',
   ],
-  [['Mock PCI 2'], 'formalBooking', 'Record feedback from the second mock and book formal PCI.'],
+  [['Mock PCI 2', 'Mock PCI 3'], 'formalBooking', 'Record the mock interview outcome.'],
   [
     ['Formal PCI', 'PCI resit', 'Retest approved'],
     'pci',
@@ -191,6 +196,12 @@ export function nextStep(r) {
   return step
 }
 export function afterAction(op, record, values) {
+  if (isMockDecision(op)) {
+    if (!values.mockResult) return 'Select the mock interview outcome.'
+    if (record.stage === 'Mock PCI 3' && values.mockResult === 'Failed')
+      return 'Record the failure and keep the application at Mock PCI 3 for review.'
+    return 'Book the next interview for ' + mockDestination(record.stage, values.mockResult) + '.'
+  }
   if (record.applicationWorkflow || record.stage === received) {
     const next = workflowDestination(op, values, actions[op]?.to, record.stage)
     return next && next !== record.stage

@@ -598,7 +598,7 @@ export function RecordList({ type, initial = '', interviews = false }) {
                         if (previewEmail) await run({ type, op: 'exportTable' })
                         exportWorkbook(
                           interviews ? 'Pre-CAS interviews' : titles[type],
-                          type === 'cases' ? applicationExportColumns : headers,
+                          type === 'leads' ? headers : applicationExportColumns,
                           rows,
                         )
                       } catch (e) {

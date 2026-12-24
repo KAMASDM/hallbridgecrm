@@ -159,7 +159,8 @@ export function FormDialog({ spec, close }) {
   const heading = useRef(null),
     form = useRef(null)
   const { data } = useCRM()
-  const fb = useFeedback(spec.fields, v)
+  const fields = spec.fields.filter((f) => !f.hideOnFailedMock || v.mockResult !== 'Failed')
+  const fb = useFeedback(fields, v)
   const set = (next) => {
     setDirty(true)
     error('')
@@ -213,7 +214,7 @@ export function FormDialog({ spec, close }) {
     b(true)
     error('')
     try {
-      const keys = [...spec.fields.map((f) => f.key), 'org', 'preset', 'status']
+      const keys = [...fields.map((f) => f.key), 'org', 'preset', 'status']
       const d = Object.fromEntries(keys.filter((k) => v[k] !== undefined).map((k) => [k, v[k]]))
       for (const f of spec.fields)
         if (
@@ -327,7 +328,7 @@ export function FormDialog({ spec, close }) {
           ) : (
             (spec.fields.length > 0 || spec.preview) && (
               <section className="intake-group">
-                <Fields fields={spec.fields} values={v} set={set} feedback={fb} />
+                <Fields fields={fields} values={v} set={set} feedback={fb} />
                 {spec.preview?.(v)}
               </section>
             )

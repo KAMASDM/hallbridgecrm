@@ -386,7 +386,7 @@ export const actions = {
     fields: [f('reason', 'Withdrawal reason', 'textarea')],
   },
   mockTwo: {
-    label: 'Complete Mock PCI 1 and book Mock PCI 2',
+    label: 'Record Mock PCI 1 outcome',
     from: ['Mock PCI 1', 'Mock PCI'],
     to: 'Mock PCI 2',
     right: 'progress',
@@ -411,7 +411,7 @@ export const actions = {
     ],
   },
   formalBooking: {
-    label: 'Book online pre-CAS after mock preparation',
+    label: 'Record mock interview outcome',
     from: ['Mock PCI 2', 'Mock PCI 3'],
     to: 'Formal PCI',
     right: 'progress',
