@@ -21,14 +21,17 @@ import { auth, fn, mode } from './service'
 import { AccountTutorial } from './Tutorials'
 import { fieldAdvice, fieldIssue } from './feedback'
 
+const activatingLink = new URLSearchParams(location.search).get('action') === 'activate'
+export const invitationEmail = activatingLink
+  ? (new URLSearchParams(location.hash.slice(1)).get('invite') || '').trim().toLowerCase()
+  : ''
 const emailField = { key: 'email', label: 'Email address', type: 'email', required: true }
 const friendly = {
   'auth/invalid-credential':
     'That email and password don’t match. Check them, or reset your password.',
   'auth/wrong-password': 'That email and password don’t match. Check them, or reset your password.',
   'auth/user-not-found': 'That email and password don’t match. Check them, or reset your password.',
-  'auth/email-already-in-use':
-    'This invitation is already activated. Choose Sign in, or reset your password.',
+
   'auth/weak-password': 'Choose a password with at least 6 characters.',
   'auth/network-request-failed': 'You appear to be offline. Reconnect and try again.',
 }
@@ -40,14 +43,10 @@ export function Brand() {
   )
 }
 export default function Auth({ failure = '', reload }) {
-  const [tab, T] = useState(() =>
-      new URLSearchParams(location.search).get('action') === 'activate'
-        ? 'Activate invitation'
-        : 'Sign in',
-    ),
+  const [tab, T] = useState(() => (activatingLink ? 'Activate invitation' : 'Sign in')),
     [msg, M] = useState(''),
     [busy, B] = useState(false)
-  const [email, setEmail] = useState(''),
+  const [email, setEmail] = useState(invitationEmail),
     [password, setPassword] = useState(''),
     [left, leave] = useState({}),
     [reveal, setReveal] = useState(false)
@@ -88,6 +87,12 @@ export default function Auth({ failure = '', reload }) {
       await signOut(auth)
       T('Sign in')
       M('Please sign in again with your current password.')
+    } else if (err.code === 'auth/email-already-in-use') {
+      T('Sign in')
+      setPassword('')
+      M(
+        'An account already exists for this email. Sign in with your existing password to continue activation, or choose Reset password.',
+      )
     } else if (err.code === 'auth/too-many-requests') {
       M(
         'Firebase has temporarily limited requests. Check your inbox and spam folder for an existing email. If you still need to make the request, try again later.',
@@ -166,7 +171,10 @@ export default function Auth({ failure = '', reload }) {
             <p>Sign in to manage your students’ study abroad applications.</p>
           )}
           {verifying && (
-            <p>Open the verification link sent to {auth.currentUser.email}, then return here.</p>
+            <p>
+              Verify {auth.currentUser.email} to continue. Use the link in your inbox or request a
+              new verification email below.
+            </p>
           )}
           <form onSubmit={submit} noValidate>
             {!auth.currentUser && (
@@ -184,6 +192,7 @@ export default function Auth({ failure = '', reload }) {
                       name="email"
                       type="email"
                       autoComplete="username"
+                      readOnly={!!invitationEmail}
                       placeholder="name@example.com"
                       required
                       aria-describedby="auth-email-note"
@@ -198,7 +207,7 @@ export default function Auth({ failure = '', reload }) {
                     id="auth-email-note"
                     className={'fieldnote ' + (left.email && emailIssue ? 'bad' : 'advice')}
                   >
-                    {advice ? (
+                    {advice && !invitationEmail ? (
                       <button type="button" onClick={() => setEmail(advice.value)}>
                         {advice.text}
                       </button>

@@ -33,7 +33,7 @@ test('two agencies and a direct student reconcile applications, distinct headcou
   const report = (tab) => reporting(data, { tab, group: 'Agency' }, at).sections[0].rows
   const funnel = report(reportNames[0])
   assert.equal(funnel.find((r) => r[0] === 'Distinct students')[1], 3)
-  assert.equal(funnel.find((r) => r[0] === 'Direct leads converted')[3], '50.0%')
+  assert.equal(funnel.find((r) => r[0] === 'Started applications submitted')[3], '100.0%')
   assert.deepEqual(
     report(reportNames[1]).find((r) => r[0] === 'Alpha'),
     ['Alpha', 2, 0, 1, '50.0%'],
@@ -43,7 +43,7 @@ test('two agencies and a direct student reconcile applications, distinct headcou
   assert.equal(outcomes.find((r) => r[0] === 'Beta')[1], 'Visa refused')
   assert.equal(outcomes.find((r) => r[0] === 'Direct')[1], 'Rejected')
   const empty = reporting(data, { tab: reportNames[0], filter: { from: '2030-01-01' } })
-  assert.equal(empty.sections[0].rows.find((r) => r[0] === 'Direct leads converted')[3], '')
+  assert.equal(empty.sections[0].rows.find((r) => r[0] === 'Started applications submitted')[3], '')
 })
 
 test('weekly and monthly schedules produce bounded reporting periods and escaped tables', async () => {

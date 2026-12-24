@@ -1,3 +1,11 @@
+import {
+  assessment,
+  legacyStageMap,
+  waitingOffer,
+  stageActions,
+  journeyStages,
+  paymentBands,
+} from './applicationWorkflow.js'
 import { offerStages, interviewStages, depositStages, checks } from './postApplication.js'
 import { documentTypes, visaCircumstances } from './documents.js'
 export { documentTypes, requiredDocs } from './documents.js'
@@ -123,26 +131,31 @@ export const baseRoles = [
   ['people', 'HR manager', ['hr', 'self']],
 ]
 export const stages = [
-  'Draft',
-  'Submitted',
-  'Accepted',
-  'Offer received',
-  'Assessment',
-  'Awaiting documents',
-  'Ready for decision',
-  'Conditional offer',
-  'Unconditional offer',
-  'Mock PCI 1',
-  'Mock PCI 2',
-  'Formal PCI',
-  'PCI resit',
-  'Deposit due',
-  'Financial and TB documents',
-  'CAS issued',
-  'Visa submitted',
-  'Visa granted',
-  'Travel',
-  'Enrolled',
+  ...new Set([
+    ...journeyStages,
+    'Draft',
+    'Submitted',
+    'Accepted',
+    'Offer received',
+    'Assessment',
+    'Awaiting documents',
+    'Ready for decision',
+    'Conditional offer',
+    'Unconditional offer',
+    'Mock PCI 1',
+    'Mock PCI 2',
+    'Mock PCI 3',
+    'Formal PCI',
+    'PCI resit',
+    'Deposit due',
+    'Financial and TB documents',
+    'University funds confirmed',
+    'CAS issued',
+    'Visa submitted',
+    'Visa granted',
+    'Travel',
+    'Enrolled',
+  ]),
 ]
 export const categories = {
   reminder: [
@@ -234,12 +247,16 @@ const emailActions = {
   decision: ['Discuss my application decision'],
   hr: ['Open People & HR', '#hr'],
 }
-export function renderMessage(category, name, reference, detail = '') {
+export function renderMessage(category, name, reference, detail = '', invitedEmail = '') {
   const [subject, body] = categories[category]
   const [label, route] = emailActions[category]
   const title = subject + (reference ? ' · ' + reference : '')
   const url = route
-    ? liveWorkspace + route
+    ? liveWorkspace +
+      route +
+      (category === 'invitation' && invitedEmail
+        ? '#invite=' + encodeURIComponent(invitedEmail)
+        : '')
     : 'mailto:connect@hallbridgecrm.com?subject=' +
       encodeURIComponent(('Re: ' + title).replace(/[\r\n]/g, ' '))
   const greeting = 'Hello ' + name + ','
@@ -375,16 +392,34 @@ export const actions = {
     right: 'progress',
     fields: [{ ...f('feedback', 'Mock PCI 1 feedback', 'textarea'), mockRound: 1 }, ...interview],
   },
-  formalBooking: {
-    label: 'Complete Mock PCI 2 and book formal PCI',
+  mockThree: {
+    label: 'Book third Delhi mock interview',
+    right: 'progress',
     from: ['Mock PCI 2'],
+    to: 'Mock PCI 3',
+    fields: [f('feedback', 'Second mock feedback', 'textarea'), ...interview],
+  },
+  confirmFunds: {
+    label: 'Confirm university receipt of funds',
+    right: 'progress',
+    from: ['Unconditional offer', 'Deposit due', 'Payment', 'Financial and TB documents'],
+    to: 'University funds confirmed',
+    fields: [
+      f('tuition', 'Confirmed tuition fee (GBP)', 'number'),
+      f('reference', 'University finance confirmation reference'),
+      f('date', 'Confirmation date', 'date'),
+    ],
+  },
+  formalBooking: {
+    label: 'Book online pre-CAS after mock preparation',
+    from: ['Mock PCI 2', 'Mock PCI 3'],
     to: 'Formal PCI',
     right: 'progress',
     fields: [{ ...f('feedback', 'Mock PCI 2 feedback', 'textarea'), mockRound: 2 }, ...interview],
   },
   resit: {
     label: 'Book PCI resit',
-    from: ['Formal PCI'],
+    from: ['Formal PCI', 'PCI failed'],
     to: 'PCI resit',
     right: 'progress',
     fields: [f('reason', 'Resit reason', 'textarea'), ...interview],
@@ -423,9 +458,9 @@ export const actions = {
   },
 
   submit: {
-    label: 'Submit application',
+    label: 'Submit for assessment',
     from: ['Draft'],
-    to: 'Submitted',
+    to: assessment,
     right: 'intake',
     fields: [],
   },
@@ -545,18 +580,10 @@ export const actions = {
   },
   payment: {
     label: 'Record payment',
-    from: [
-      ...offerStages,
-      ...interviewStages,
-      ...depositStages,
-      'CAS issued',
-      'Visa submitted',
-      'Visa granted',
-      'Travel',
-    ],
     right: 'progress',
     fields: [
-      f('amount', 'Amount', 'number'),
+      f('amount', 'Amount (GBP)', 'number'),
+      f('paymentStatus', 'Payment status', 'select', paymentBands, false),
       f('currency', 'Currency'),
       f('date', 'Payment date', 'date'),
       f('reference', 'Payment reference'),
@@ -576,7 +603,7 @@ export const actions = {
   },
   cas: {
     label: 'Record CAS',
-    from: ['Financial and TB documents'],
+    from: ['Financial and TB documents', 'University funds confirmed'],
     to: 'CAS issued',
     right: 'progress',
     fields: [
@@ -645,7 +672,7 @@ export const actions = {
   },
   enrol: {
     label: 'Record enrolment',
-    from: ['Travel', 'Deferred'],
+    from: ['Visa granted', 'Travel', 'Deferred'],
     right: 'progress',
     fields: [
       choice('result', 'Enrolment status', ['Expected', 'Enrolled', 'Deferred', 'Did not enrol']),
@@ -689,3 +716,69 @@ actions.revise = {
   right: 'offer',
   fields: actions.offer.fields,
 }
+
+const transition = (label, to, right, fields = []) => ({ label, to, right, fields })
+const reason = [f('reason', 'Reason', 'textarea')]
+Object.assign(actions, {
+  sendForSubmission: transition('Send for submission', 'Sent for Submission', 'assess', [
+    f('conditions', 'Assessment conditions and comments', 'textarea', null, false),
+  ]),
+  assessmentHold: transition('Place assessment on hold', 'On Hold', 'assess', [
+    f('reason', 'Pending documents or information required', 'textarea'),
+  ]),
+  resumeAssessment: transition('Resume assessment', assessment, 'assess'),
+  dropout: transition('Record dropout', 'Dropout', 'assess', reason),
+  awaitUco: transition('Mark waiting for UCO', 'Waiting for UCO', 'offer'),
+  ucoPending: transition('Mark UCO documents pending', 'UCO Documents Pending', 'offer', reason),
+  ucoRejected: transition('Record university rejection', 'Rejected by University', 'offer', reason),
+  beginCas: transition('Start CAS document review', 'CAS Documents Pending', 'progress'),
+  awaitCas: transition('Mark waiting for CAS', 'Waiting for CAS', 'progress'),
+  casPending: transition('Mark CAS documents pending', 'CAS Documents Pending', 'progress', reason),
+  casWithdrawn: transition('Record CAS withdrawal', 'CAS Withdrawn', 'progress', reason),
+  ukviInterview: transition('Record UKVI interview', 'UKVI Interview', 'progress'),
+  paymentStatus: {
+    label: 'Update payment status',
+    right: 'progress',
+    fields: [choice('paymentStatus', 'Payment status', paymentBands)],
+  },
+})
+actions.ysj.to = waitingOffer
+actions.ysj.fields.push(
+  f('universityStudentId', 'University Student ID (if issued)', 'text', null, false),
+)
+for (const [stage, operations] of Object.entries(stageActions)) {
+  for (const op of operations) {
+    const a = actions[op]
+    a.from = [...new Set([...(a.from || []), stage])]
+  }
+}
+
+actions.conditions.from.push(
+  assessment,
+  'On Hold',
+  'Sent for Submission',
+  waitingOffer,
+  'Conditional Offer Issued',
+  'UCO Documents Pending',
+  'Waiting for UCO',
+)
+actions.confirmFunds.from.push('CAS Documents Pending', 'Waiting for CAS')
+actions.financeReview.from.push('CAS Documents Pending', 'Waiting for CAS')
+actions.visaChecklist.from.push('CAS Issued')
+
+actions.updateJourney = {
+  label: 'Continue in updated application workflow',
+  right: 'assess',
+  from: Object.keys(legacyStageMap),
+  fields: [],
+}
+actions.feedback.from.push('Mock PCI 1', 'Mock PCI 2', 'Mock PCI 3')
+actions.depositReview.from.push('CAS Documents Pending', 'Waiting for CAS')
+actions.requestEvidence.from.push(
+  'Conditional Offer Issued',
+  'UCO Documents Pending',
+  'Waiting for UCO',
+  'UCO Issued',
+  'CAS Documents Pending',
+  'Waiting for CAS',
+)

@@ -36,7 +36,11 @@ export function optionsFor(f, values, { data, actor }) {
   if (f.type === 'role') {
     const org = values.org || actor.org
     return data.roles
-      .filter((r) => r.org === org && r.grants.every((p) => actor.grants.includes(p)))
+      .filter(
+        (r) =>
+          r.org === org &&
+          r.grants.every((p) => (actor.delegableGrants || actor.grants).includes(p)),
+      )
       .map((r) => [r.preset || r.id, r.name])
   }
   if (f.type === 'staff' || f.type === 'adviser')
@@ -399,6 +403,7 @@ export function Fields({ fields, values, set, enquiry = false, feedback }) {
               : (f.type === 'permissions'
                   ? Object.keys(rights).filter(
                       (k) =>
+                        k !== 'leads' &&
                         actor.grants.includes(k) &&
                         ((values.org || actor.org) === internal ||
                           (agencyRights.includes(k) &&

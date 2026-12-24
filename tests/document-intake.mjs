@@ -48,6 +48,19 @@ try {
   }
   const other = page.getByLabel('Category for item.txt')
   await other.selectOption('CV')
+  for (const [file, selector] of [
+    ['scan-001.png', 'img'],
+    ['scan-002.pdf', 'canvas'],
+    ['item.txt', 'pre'],
+  ]) {
+    await page.getByRole('button', { name: 'Preview ' + file, exact: true }).click()
+    const preview = page.getByRole('dialog', { name: 'Document preview' })
+    await preview.locator(selector).waitFor()
+    if (selector === 'pre')
+      assert.equal(await preview.locator('pre').innerText(), 'Other attachment')
+    await preview.getByRole('button', { name: 'Close dialog' }).click()
+  }
+  assert.equal(await other.inputValue(), 'CV')
   await page.getByRole('button', { name: 'File 4 documents', exact: true }).click()
   await page.getByText('4 processed', { exact: true }).waitFor()
   assert.equal(await page.locator('.desk-file').filter({ hasText: 'Filed' }).count(), 4)

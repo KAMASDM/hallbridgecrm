@@ -1,3 +1,7 @@
+import { reached } from '../functions/lib/reporting.js'
+import NoticeDetails from './NoticeDetails'
+import { isPartnerNotice } from '../functions/lib/noticeActivity.js'
+import { applicationColumns, enquiryColumns, admissionsRows } from './admissionsTable'
 import { hasOffer } from '../functions/lib/postApplication.js'
 import React, { useState } from 'react'
 import {
@@ -15,67 +19,85 @@ import {
   Activity,
   Layers3,
 } from 'lucide-react'
-import { Avatar, Badge, date, Due, Empty, LinkBtn, useCRM } from './ui'
+import { Badge, date, Due, Empty, LinkBtn, useCRM } from './ui'
 import { today } from './context'
-export const milestone = (a, s) => a.stage === s || a.history?.some((h) => h.stage === s)
-export function CaseTable({ rows }) {
-  const { open } = useCRM()
-  return rows.length ? (
+export const milestone = reached
+export function CaseTable({
+  rows,
+  type = 'cases',
+  prepared = false,
+  selected,
+  toggle,
+  recent = false,
+}) {
+  const { open, data } = useCRM()
+  const columns = Object.entries(type === 'leads' ? enquiryColumns : applicationColumns).filter(
+    ([key]) => !recent || (key !== 'studentId' && key !== 'status'),
+  )
+  const records = prepared ? rows : admissionsRows(type, rows, data)
+  return records.length ? (
     <div className="tablewrap">
-      <table className="casetable">
+      <table className="recordtable fullcolumns">
         <thead>
           <tr>
-            <th>Student</th>
-            <th>Programme</th>
-            <th>Stage</th>
-            <th>Updated</th>
-            <th />
+            {selected && <th>Select</th>}
+            {columns.map(([, title]) => (
+              <th key={title}>{title}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((a) => (
-            <tr key={a.id} onClick={() => open('cases', a.id)}>
-              <td>
-                <div className="person">
-                  <Avatar name={a.name} />
-                  <div>
-                    <button
-                      className="rowbtn"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        open('cases', a.id)
-                      }}
-                    >
-                      {a.name}
-                    </button>
-                    <small>{a.id}</small>
-                  </div>
-                </div>
-              </td>
-              <td>
-                {a.course}
-                <small>
-                  {a.campus} campus · {a.level}
-                </small>
-              </td>
-              <td>
-                <Badge value={a.stage} />
-              </td>
-              <td>{date(a.updated)}</td>
-              <td>
-                <ChevronRight size={16} />
-              </td>
+          {records.map((r) => (
+            <tr key={r.id} onClick={() => open(type, r.id)}>
+              {selected && (
+                <td onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    aria-label={'Select ' + (r.taskName || r.name || r.id)}
+                    checked={selected.includes(r.id)}
+                    onChange={() => toggle(r.id)}
+                  />
+                </td>
+              )}
+              {columns.map(([k, label]) => (
+                <td key={k} data-label={label}>
+                  {k === 'name' ? (
+                    <>
+                      <button
+                        className="rowbtn"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          open(type, r.id)
+                        }}
+                      >
+                        {r.name || 'General task'}
+                      </button>
+                      {recent && <Badge value={r.status} />}
+                      {r.taskName && <small>{r.taskName}</small>}
+                    </>
+                  ) : k === 'due' ? (
+                    <span title={date(r.due)}>
+                      <Due value={r.due} done={r.status === 'Done' || !!r.closed} />
+                    </span>
+                  ) : k === 'status' ? (
+                    <Badge value={r.status} />
+                  ) : (
+                    (k === 'owner' ? r.ownerName : r[k]) || '—'
+                  )}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   ) : (
-    <Empty text="No applications in this view." />
+    <Empty text="No records in this view." />
   )
 }
 export function Dashboard() {
   const { actor, data, nav, open, create, allowed, form, command } = useCRM(),
+    [noticeDetails, setNoticeDetails] = useState(null),
     [period, sp] = useState(6),
     [intake, si] = useState('')
   const apps = data.cases.filter((a) => !intake || a.intake === intake),
@@ -90,13 +112,7 @@ export function Dashboard() {
     dueToday = tasks.filter((t) => t.due === now).length,
     unowned = tasks.filter((t) => !t.owner).length
   const notices = data.messages
-    .filter(
-      (m) =>
-        m.shared &&
-        m.direction === 'Outgoing' &&
-        ['agency', 'concern', 'appreciation'].includes(m.category) &&
-        !['Archived', 'Draft'].includes(m.status),
-    )
+    .filter((m) => isPartnerNotice(m) && !['Archived', 'Draft'].includes(m.status))
     .sort((a, b) => b.created.localeCompare(a.created))
   const requests = apps.flatMap((app) =>
     Object.entries(app.docs || {})
@@ -123,6 +139,7 @@ export function Dashboard() {
         },
         { key: 'title', label: 'Headline', required: true },
         { key: 'text', label: 'Message', type: 'textarea', required: true },
+        { key: 'file', label: 'Attachment', type: 'file' },
         {
           key: 'audience',
           label: 'Audience',
@@ -183,6 +200,52 @@ export function Dashboard() {
           )}
         </div>
       </div>
+      {allowed('messages') && (
+        <section className="card homequeue">
+          <div className="cardhead">
+            <h2>Partner noticeboard</h2>
+            {actor.org === 'hallbridge' && allowed('access') && (
+              <button className="secondary" onClick={postNotice}>
+                Post a notice
+              </button>
+            )}
+          </div>
+          {notices.slice(0, 5).map((m) => (
+            <div key={m.id} className="notice-row">
+              <button className="listline" onClick={() => open('messages', m.id)}>
+                <span>
+                  {m.subject}
+                  <small>
+                    {actor.org === 'hallbridge'
+                      ? m.name
+                      : (m.readBy || []).includes(actor.email)
+                        ? 'Read'
+                        : 'Unread'}{' '}
+                    · {date(m.created)}
+                    {m.file && ' · Attachment: ' + m.file.name}
+                  </small>
+                </span>
+                <ChevronRight size={16} />
+              </button>
+              {actor.org === 'hallbridge' &&
+                actor.roleId === 'administrator' &&
+                allowed('access') && (
+                  <button className="action-chip" onClick={() => setNoticeDetails(m)}>
+                    See details
+                  </button>
+                )}
+            </div>
+          ))}
+          {noticeDetails && (
+            <NoticeDetails
+              key={noticeDetails.id}
+              notice={noticeDetails}
+              close={() => setNoticeDetails(null)}
+            />
+          )}
+          {!notices.length && <Empty text="No partner notices yet." />}
+        </section>
+      )}
       <div className="stats">
         {[
           [Files, 'Applications', submitted.length, 'Submitted applications', 'cases'],
@@ -218,6 +281,15 @@ export function Dashboard() {
         <div className="focusstrip" role="group" aria-label="Work that needs attention">
           {[
             [CircleAlert, late, 'Overdue', late ? 'red' : 'clear'],
+            [Files, tasks.length, 'Pending', 'clear'],
+            [
+              MailCheck,
+              data.tasks.filter(
+                (t) => t.status === 'Done' && (!intake || apps.some((a) => a.id === t.caseId)),
+              ).length,
+              'Completed',
+              'clear',
+            ],
             [Clock3, dueToday, 'Due today', dueToday ? 'amber' : 'clear'],
             [UserRoundX, unowned, 'Unassigned', unowned ? 'amber' : 'clear'],
           ].map(([Icon, n, name, shade]) => (
@@ -229,6 +301,22 @@ export function Dashboard() {
             </button>
           ))}
         </div>
+      )}
+      {allowed('admissions') && (
+        <section className="card recent-applications recent-records">
+          <div className="cardhead">
+            <h2>Recent applications</h2>
+            <LinkBtn onClick={() => nav('cases')}>View applications</LinkBtn>
+          </div>
+          <CaseTable
+            recent
+            rows={[...apps]
+              .sort((a, b) =>
+                (b.updated || b.created || '').localeCompare(a.updated || a.created || ''),
+              )
+              .slice(0, 5)}
+          />
+        </section>
       )}
       <div className="midgrid">
         <section className="card chartcard">
@@ -335,35 +423,6 @@ export function Dashboard() {
           )}
         </section>
       </div>
-      {allowed('messages') && (
-        <section className="card homequeue">
-          <div className="cardhead">
-            <h2>Partner noticeboard</h2>
-            {actor.org === 'hallbridge' && allowed('access') && (
-              <button className="secondary" onClick={postNotice}>
-                Post a notice
-              </button>
-            )}
-          </div>
-          {notices.slice(0, 5).map((m) => (
-            <button key={m.id} className="listline" onClick={() => open('messages', m.id)}>
-              <span>
-                {m.subject}
-                <small>
-                  {actor.org === 'hallbridge'
-                    ? m.name
-                    : (m.readBy || []).includes(actor.email)
-                      ? 'Read'
-                      : 'Unread'}{' '}
-                  · {date(m.created)}
-                </small>
-              </span>
-              <ChevronRight size={16} />
-            </button>
-          ))}
-          {!notices.length && <Empty text="No partner notices yet." />}
-        </section>
-      )}
       {actor.org !== 'hallbridge' && allowed('admissions') && (
         <section className="card homequeue">
           <div className="cardhead">
@@ -402,23 +461,6 @@ export function Dashboard() {
           ))}
         </section>
       )}
-      <section className="card">
-        <div className="cardhead">
-          <div>
-            <div className="eyebrow">
-              <Files size={13} />
-              Application hub
-            </div>
-            <h2>Recent applications</h2>
-          </div>
-          {allowed('admissions') && (
-            <LinkBtn onClick={() => nav('cases')}>View applications</LinkBtn>
-          )}
-        </div>
-        <CaseTable
-          rows={[...apps].sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 5)}
-        />
-      </section>
     </>
   )
 }

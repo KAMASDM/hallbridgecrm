@@ -1,3 +1,5 @@
+import { Pipeline, StaffNotices } from './Relationships'
+import { previewEmail } from './service'
 import { hrCan, hrAccess } from '../functions/lib/people.js'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -37,15 +39,15 @@ import {
 import '@fontsource-variable/dm-sans'
 import './style.css'
 import { auth, load, run, resetPractice, demoMode, demoUser, mode } from './service'
-import { baseRoles, internal, field } from '../functions/lib/catalog'
-import { appliedEnquiry } from '../functions/lib/enquiries.js'
+import { baseRoles, internal, field, rights } from '../functions/lib/catalog'
+import { studentFields, uidField } from '../functions/lib/student.js'
 import { forms, hrTypes, titles } from '../functions/lib/forms'
 import { C, Avatar, Due, Empty, Modal, FormDialog, Tabs } from './ui'
 import { today } from './context'
 import { guardNavigation } from './modal'
 import { CommandPalette } from './CommandPalette'
 import { QuickCreate } from './QuickCreate'
-import Auth, { Brand } from './Auth'
+import Auth, { Brand, invitationEmail } from './Auth'
 import { InstallApp } from './InstallApp'
 import { Dashboard } from './Dashboard'
 import { Tutorials } from './Tutorials'
@@ -62,12 +64,14 @@ const groups = [
       ['home', 'Overview', LayoutDashboard],
       ['tasks', 'Work queue', ListChecks, 'tasks'],
       ['cases', 'Applications', Files, 'admissions'],
-      ['leads', 'Direct enquiries', UsersRound, 'leads'],
+      ['interviews', 'Pre-CAS Interview', ListChecks, 'admissions'],
     ],
   ],
   [
     'Relationships',
     [
+      ['pipeline', 'Agent application pipeline', ChartNoAxesCombined, 'admissions'],
+      ['staff', 'Staff announcements', Send],
       ['agencies', 'Partner agencies', Building2, 'agencies'],
       ['messages', 'Communications', Send, 'messages'],
       ['chat', 'Agency chat', MessagesSquare],
@@ -85,6 +89,46 @@ const groups = [
     ],
   ],
 ]
+const agencyGroups = [
+  [
+    'Workspace',
+    [
+      ['home', 'Overview', LayoutDashboard],
+      ['cases', 'Applications', Files, 'admissions'],
+      ['tasks', 'Work queue', ListChecks, 'tasks'],
+      ['messages', 'Communications', Send, 'messages'],
+      ['chat', 'Agency chat', MessagesSquare, 'messages'],
+      ['reports', 'Reports', ChartNoAxesCombined, 'reports'],
+    ],
+  ],
+  [
+    'Agency',
+    [
+      ['agencies', 'My agency', Building2, 'access'],
+      ['access', 'Roles & access', ShieldCheck, 'access'],
+      ['help', 'Help & tutorials', BookOpenCheck],
+    ],
+  ],
+]
+
+function navigationFor(actor) {
+  const allowed = (p) => actor.grants.includes(p)
+  const agency = actor.org !== internal
+  return (agency ? agencyGroups : groups)
+    .map(([name, links]) => [
+      name,
+      links.filter(([key, , , permission]) => {
+        if (!agency && key === 'chat') return chatAdmin(actor)
+        if (key === 'hr') return hrAccess(actor) || allowed('self')
+        if (key === 'settings')
+          return ['catalogue', 'audit', 'retention', 'assess', 'approve', 'scheduleReports'].some(
+            allowed,
+          )
+        return !permission || allowed(permission)
+      }),
+    ])
+    .filter(([, links]) => links.length)
+}
 const quickTabs = [
   ['home', 'Home', House],
   ['cases', 'Students', GraduationCap],
@@ -110,7 +154,7 @@ function App() {
     [failure, EF] = useState(''),
     [ready, RD] = useState(false),
     [loading, L] = useState(true),
-    [page, P] = useState(location.hash.slice(1) || 'home'),
+    [page, P] = useState(invitationEmail ? 'home' : location.hash.slice(1) || 'home'),
     [sub, U] = useState(() => history.state?.sub || ''),
     [filter, F] = useState(''),
     [record, O] = useState(null),
@@ -274,12 +318,28 @@ function App() {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
   useEffect(() => {
-    const id = page.startsWith('student/') && page.split('/')[1]
-    const name = id
-      ? state?.data.cases.find((r) => r.id === id)?.name || 'Student'
-      : groups.flatMap(([, links]) => links).find(([key]) => key === page.split('/')[0])?.[1]
-    document.title = state && name ? name + ' · Hallbridge' : 'Hallbridge · Admissions workspace'
+    if (!state) {
+      document.title = 'Hallbridge · Admissions workspace'
+      return
+    }
+    const links = navigationFor(state.actor).flatMap(([, items]) => items)
+    const [key, id] = page.split('/')
+    const module = links.find(([k]) => k === (key === 'student' ? 'cases' : key))
+    const name =
+      key === 'student' && module
+        ? state.data.cases.find((r) => r.id === id)?.name || 'Student'
+        : module?.[1] || 'Overview'
+    document.title = name + ' · Hallbridge'
   }, [page, state])
+  useEffect(() => {
+    if (!invitationEmail || !state || state.actor.email !== invitationEmail) return
+    const url = new URL(location.href)
+    if (url.searchParams.get('action') === 'activate') {
+      url.searchParams.delete('action')
+      if (url.hash.startsWith('#invite=')) url.hash = 'home'
+      history.replaceState(history.state, '', url)
+    }
+  }, [state])
   if (!ready || loading)
     return (
       <div className="hb-launch" role="status">
@@ -288,27 +348,48 @@ function App() {
         <span className="hb-loadbar" />
       </div>
     )
+  const leavePreview = () => {
+    const url = new URL(location.href)
+    url.searchParams.delete('preview')
+    url.hash = 'agencies'
+    location.assign(url)
+  }
+  if (!state && previewEmail)
+    return (
+      <section className="card pad">
+        <p>{failure || 'Agent preview unavailable.'}</p>
+        <button onClick={leavePreview}>Exit preview</button>
+      </section>
+    )
+  if (
+    !demoMode() &&
+    invitationEmail &&
+    auth.currentUser &&
+    auth.currentUser.email?.toLowerCase() !== invitationEmail
+  ) {
+    return (
+      <section className="card pad">
+        <h1>Switch accounts to activate this invitation</h1>
+        <p>
+          This invitation is for {invitationEmail}. You are signed in as {auth.currentUser.email}.
+        </p>
+        <button
+          className="primary"
+          onClick={async () => {
+            await signOut(auth)
+            location.reload()
+          }}
+        >
+          Sign out and activate invitation
+        </button>
+        <a href="/?workspace=live">Keep current account</a>
+      </section>
+    )
+  }
   if (!state) return <Auth failure={failure} reload={refresh} />
   const { actor, data } = state,
     allowed = (p) => actor.grants.includes(p)
-  const activeGroups = groups
-    .map(([g, links]) => [
-      g,
-      links.filter(([key, , , p]) =>
-        key === 'chat'
-          ? actor.org !== internal || chatAdmin(actor)
-          : key === 'agencies' && actor.org !== internal
-            ? true
-            : key === 'hr'
-              ? hrAccess(actor) || allowed('self')
-              : key === 'settings'
-                ? ['catalogue', 'audit', 'retention', 'assess', 'approve', 'scheduleReports'].some(
-                    allowed,
-                  )
-                : !p || allowed(p),
-      ),
-    ])
-    .filter((g) => g[1].length)
+  const activeGroups = navigationFor(actor)
   const [, studentId, studentTab] = page.startsWith('student/') ? page.split('/') : []
   const active =
       activeGroups
@@ -347,6 +428,11 @@ function App() {
     window.scrollTo(0, 0)
   }
   const open = (type, id) => {
+    if (type === 'leads') {
+      const app = data.cases.find((r) => r.leadId === id)
+      return app ? nav('student/' + app.id + '/details') : nav('cases')
+    }
+    if (type === 'staffNotices') return nav('staff')
     J('')
     if (type === 'cases') {
       O(null)
@@ -366,129 +452,38 @@ function App() {
     )
     return id
   }
-  function applicationForm(leadId) {
-    const enquiries = data.leads.filter(appliedEnquiry).sort((a, b) => a.name.localeCompare(b.name))
-    const ready = allowed('leads')
-      ? data.leads
-          .filter((r) => r.status === 'Ready to apply' && !r.caseId && !r.closed && !r.disposed)
-          .sort((a, b) => a.name.localeCompare(b.name))
-      : []
-    function confirmReady() {
-      V({
-        title: 'Confirm student registration',
-        kicker: 'University admissions',
-        fields: [
-          field(
-            'leadId',
-            'Ready enquiry',
-            'select',
-            ready.map((r) => [r.id, r.name + ' · ' + (r.email || r.id)]),
-          ),
-        ],
-        initial: { leadId: ready.length === 1 ? ready[0].id : '' },
-        nextHint:
-          'Confirm once the student has registered. This changes the enquiry status to Applied and selects the student on the application form.',
-        submit: 'Mark as Applied and continue',
-        save: async ({ leadId }) => {
-          const lead = ready.find((r) => r.id === leadId)
-          await command(
-            'leads',
-            'status',
-            {
-              status: 'Applied',
-              next: 'Select university programmes',
-              reason: 'Student registration confirmed',
-            },
-            lead,
-          )
-          V({ kind: 'application', leadId })
-        },
-      })
-    }
+  function applicationForm() {
+    const fields = [
+      ...studentFields,
+      { ...uidField, required: false },
+      field('courseId', 'Course and intake', 'course', undefined, false),
+    ]
     return {
-      layout: 'application',
       title: 'New application',
-      kicker: 'University admissions',
-      initial: { leadId },
-      fields: [
-        field(
-          'leadId',
-          'Applied enquiry',
-          'select',
-          enquiries.map((r) => [r.id, r.name + ' · ' + (r.email || r.id)]),
-        ),
-        {
-          ...field('courseIds', 'University programmes and intakes', 'courses'),
-          after: 'leadId',
-        },
-        { ...forms.cases.find((f) => f.key === 'admissionsCircumstances'), after: 'leadId' },
+      fields,
+      groups: [
+        ['Student details', studentFields.filter((f) => f.required).map((f) => f.key)],
+        ['Course', ['courseId']],
+        [
+          'Additional student details',
+          [...studentFields.filter((f) => !f.required).map((f) => f.key), uidField.key],
+        ],
       ],
-      nextHint: enquiries.length
-        ? 'Your selection uses the existing student record. Continue to upload the documents required for each programme.'
-        : ready.length
-          ? 'After confirming registration, choose a university programme and continue to documents.'
-          : 'No Applied enquiries are available. An adviser can mark an enquiry as Applied in the enquiries workspace.',
-      submit: 'Continue to documents',
-      canSubmit: (v) => !!v.leadId && !!v.courseIds?.length,
-      preview: (v) => {
-        const lead = enquiries.find((row) => row.id === v.leadId)
-        if (!lead && ready.length)
-          return (
-            <div className="nextpreview">
-              <strong>
-                {ready.length === 1
-                  ? '1 enquiry is ready to apply'
-                  : ready.length + ' enquiries are ready to apply'}
-              </strong>
-              <p>Confirm registration to move a ready enquiry into the Applied list.</p>
-              <button type="button" className="secondary" onClick={confirmReady}>
-                Process a ready enquiry
-              </button>
-            </div>
-          )
-        if (!lead)
-          return !enquiries.length && allowed('leads') ? (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                V(null)
-                O(null)
-                nav('leads')
-              }}
-            >
-              Open enquiries
-            </button>
-          ) : null
-        const available = data.courses.some(
-          (c) =>
-            c.status === 'Active' &&
-            !data.cases.some(
-              (app) => !app.disposed && app.leadId === lead.id && app.courseId === c.id,
-            ),
-        )
-        return (
-          <p className="notice">
-            {available
-              ? [lead.name, lead.phone, lead.destination].filter(Boolean).join(' · ')
-              : 'No additional active programmes are available for this enquiry.'}
-          </p>
-        )
-      },
+      submit: 'Create application',
       save: async (d) => {
         const id = await command('cases', 'create', d)
         O(null)
-        nav('student/' + id + '/documents')
+        nav('student/' + id + '/details')
       },
     }
   }
-  const create = (type, leadId = '') => {
-    if (type === 'cases') {
-      V({ kind: 'application', leadId })
+  const create = (type, leadId = '', agency = null) => {
+    if (type === 'cases' || type === 'leads') {
+      V({ kind: 'application' })
       return
     }
     const fields =
-      ['members', 'roles'].includes(type) && actor.org === internal
+      ['members', 'roles'].includes(type) && actor.org === internal && !agency
         ? [
             field('org', 'Workspace', 'select', [
               [internal, 'Hallbridge'],
@@ -509,42 +504,29 @@ function App() {
           ]
         : forms[type]
     V({
-      layout: type === 'leads' ? 'enquiry' : undefined,
       title: (type === 'members' ? 'Invite ' : 'New ') + singular[type],
-      kicker: titles[type],
+      kicker: agency?.name || titles[type],
       fields,
       nextHint:
         type === 'agencies'
           ? 'Saving creates an agency in review. Open the agency and choose Approve and invite administrator to email its named contact.'
-          : type === 'leads'
-            ? 'Your assigned adviser follows up here. Once the student registers, update the enquiry to Applied. Choose Start application on this enquiry to select a programme and upload documents.'
-            : type === 'roles'
-              ? 'After saving, assign this role in Team members.'
-              : type === 'members'
-                ? 'The invitee will receive an activation email and then verify their address.'
-                : undefined,
+          : type === 'roles'
+            ? 'After saving, assign this role in Team members.'
+            : type === 'members'
+              ? 'The invitee will receive an activation email and then verify their address.'
+              : undefined,
       initial: {
-        org: actor.org,
+        org: agency?.id || actor.org,
         ...(type === 'courses' ? { university: 'York St John University' } : {}),
-        owner: type === 'leads' ? '' : actor.email,
-        ...(type === 'leads'
-          ? {
-              country: 'India',
-              destination: 'UK',
-              visaRefusal: 'No',
-              source: 'Direct enquiry',
-              interest: 'To be discussed',
-              next: 'Contact student',
-              due: new Date().toLocaleDateString('en-CA'),
-            }
-          : {}),
+        owner: actor.email,
         preference: 'Email and WhatsApp',
         date: new Date().toISOString().slice(0, 10),
       },
       submit: type === 'members' ? 'Create invitation' : 'Create ' + singular[type],
       save: async (d) => {
         const id = await command(type, 'create', d)
-        open(type, id)
+        if (agency) open('agencies', agency.id)
+        else open(type, id)
       },
     })
   }
@@ -567,15 +549,9 @@ function App() {
   const creates = [
     allowed('intake') && {
       name: 'New application',
-      hint: 'For a registered student',
+      hint: 'Create a student application',
       Icon: GraduationCap,
       run: start(() => create('cases')),
-    },
-    allowed('leads') && {
-      name: 'New enquiry',
-      hint: 'Record a direct student',
-      Icon: UsersRound,
-      run: start(() => create('leads')),
     },
     allowed('tasks') && {
       name: 'New task',
@@ -736,7 +712,10 @@ function App() {
                 onClick={() => J('Notifications')}
               >
                 <Bell size={19} />
-                {count > 0 && <i className={overdue ? 'urgent' : ''} />}
+                {(count > 0 ||
+                  data.staffNotices.some((n) => n.recipient === actor.email && !n.readAt)) && (
+                  <i className={overdue ? 'urgent' : ''} />
+                )}
               </button>
               <button aria-label="Account" className="avatarbtn" onClick={() => J('Account')}>
                 <Avatar size={34} name={actor.name} />
@@ -744,6 +723,22 @@ function App() {
             </div>
           </header>
           <div className="content">
+            {previewEmail && (
+              <div className="cardhead">
+                <strong>Viewing as {actor.name} · Actions are recorded in the audit log</strong>
+                <details>
+                  <summary>Effective permissions</summary>
+                  <ul>
+                    {actor.grants
+                      .filter((p) => p !== 'leads')
+                      .map((p) => (
+                        <li key={p}>{rights[p] || p}</li>
+                      ))}
+                  </ul>
+                </details>
+                <button onClick={leavePreview}>Exit preview</button>
+              </div>
+            )}
             <Guidance
               key={actor.email + actor.roleId}
               actor={actor}
@@ -774,7 +769,12 @@ function App() {
                   <Record
                     key={studentId + (studentTab || '')}
                     initialTab={
-                      history.state?.tab || (studentTab === 'documents' ? 'Documents' : 'Overview')
+                      history.state?.tab ||
+                      (studentTab === 'documents'
+                        ? 'Documents'
+                        : studentTab === 'details'
+                          ? 'Student details'
+                          : 'Overview')
                     }
                     type="cases"
                     id={studentId}
@@ -792,6 +792,12 @@ function App() {
                 />
               ) : current === 'home' ? (
                 <Dashboard />
+              ) : current === 'interviews' ? (
+                <RecordList type="cases" interviews />
+              ) : current === 'pipeline' ? (
+                <Pipeline />
+              ) : current === 'staff' ? (
+                <StaffNotices />
               ) : current === 'chat' ? (
                 <AgencyChat />
               ) : current === 'reports' ? (
@@ -892,6 +898,14 @@ function App() {
                       {overdue > 0 ? <b>{overdue} overdue</b> : 'Nothing overdue'} · {count} open
                     </p>
                   )}
+                  {data.staffNotices
+                    .filter((n) => n.recipient === actor.email && !n.readAt)
+                    .map((n) => (
+                      <button key={n.id} className="listline" onClick={() => nav('staff')}>
+                        {n.name}
+                        <small>Staff announcement</small>
+                      </button>
+                    ))}
                   {outstanding.slice(0, 40).map((t) => (
                     <button key={t.id} className="listline" onClick={() => open('tasks', t.id)}>
                       <span>
@@ -917,7 +931,9 @@ function App() {
                   <p>
                     {actor.email} · {role}
                   </p>
-                  {demoMode() ? (
+                  {previewEmail ? (
+                    <button onClick={leavePreview}>Exit preview</button>
+                  ) : demoMode() ? (
                     <>
                       <label>
                         Sample role
@@ -1020,9 +1036,7 @@ function Toast({ text, tone, close }) {
 }
 function Retention() {
   const { data, open, form, command } = React.useContext(C),
-    rows = [...data.cases.map((r) => ['cases', r]), ...data.leads.map((r) => ['leads', r])].filter(
-      ([, r]) => r.closed,
-    )
+    rows = [...data.cases.map((r) => ['cases', r])].filter(([, r]) => r.closed)
   return (
     <>
       <div className="pagehead">

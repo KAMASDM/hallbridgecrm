@@ -1,25 +1,41 @@
+import { journeyStages } from '../functions/lib/applicationWorkflow.js'
 import { MockQuestions } from './MockQuestions'
 import React from 'react'
 import { Check, ClipboardList, Files, GraduationCap, MessagesSquare, Plane } from 'lucide-react'
 import { date } from './context'
 const phases = [
-  ['Enquiry', ClipboardList, []],
-  ['Documents', Files, ['Draft']],
+  ['Student details', ClipboardList, []],
+  ['Documents', Files, ['Draft', 'Application Received']],
   [
     'University decision',
     GraduationCap,
-    ['Submitted', 'Assessment', 'Awaiting documents', 'Ready for decision', 'Accepted', 'Rejected'],
+    [
+      'Application Assigned for Assessment',
+      'On Hold',
+      'Sent for Submission',
+      'Waiting for Conditional Offer Letter',
+      'Dropout',
+      'Submitted',
+      'Assessment',
+      'Awaiting documents',
+      'Ready for decision',
+      'Accepted',
+      'Rejected',
+    ],
   ],
   [
     'Interviews',
     MessagesSquare,
     [
+      'Conditional Offer Issued',
+      'Failed – First Attempt',
+      'Failed – Second Attempt',
       'Conditional offer',
-      'Unconditional offer',
       'Offer received',
       'Mock PCI',
       'Mock PCI 1',
       'Mock PCI 2',
+      'Mock PCI 3',
       'Formal PCI',
       'PCI resit',
       'Retest approved',
@@ -30,7 +46,25 @@ const phases = [
     'Visa & enrolment',
     Plane,
     [
+      'UCO Documents Pending',
+      'Waiting for UCO',
+      'UCO Issued',
+      'Rejected by University',
+      'CAS Documents Pending',
+      'Waiting for CAS',
+      'CAS Issued',
+      'CAS Withdrawn',
+      'Visa Applied',
+      'Visa Issued',
+      'UKVI Interview',
+      'Visa Refusal',
+      'P2',
+      'P3',
+      'P4',
+      'Enrolment Done',
       'PCI passed',
+      'Unconditional offer',
+      'University funds confirmed',
       'Deposit due',
       'Payment',
       'Financial and TB documents',
@@ -82,6 +116,7 @@ const exceptional = [
   'Payment',
 ]
 export function StageMap({ record: r, stages }) {
+  if (r.applicationWorkflow || r.stage === 'Application Received') stages = journeyStages
   const visit = (stage) =>
     (r.history || []).findLast(
       (e) => e.stage === stage || (stage === 'Draft' && e.action === 'Application created'),
@@ -133,13 +168,19 @@ export function InterviewHandoff({ record: r }) {
         <MessagesSquare size={17} /> When do mock interviews start?
       </h3>
       <p>
-        Recording a conditional or unconditional offer creates a booking task for the Conversion
+        Recording a conditional offer creates a Delhi mock interview booking task for the Conversion
         team. An officer chooses the date, time and interview owner in <b>Book Mock PCI 1</b>.
       </p>
       <ol>
         <li>Mock PCI 1 — give feedback and book the second mock.</li>
-        <li>Mock PCI 2 — give feedback and book formal PCI.</li>
-        <li>Formal PCI — record the result or book a resit.</li>
+        <li>
+          Mock PCI 2 — record feedback and book a third mock if needed. After a pass, book online
+          pre-CAS.
+        </li>
+        <li>
+          Online pre-CAS — record the result. A second attempt is available after the first
+          unsuccessful interview.
+        </li>
       </ol>
       <h3>Officer’s practice guide</h3>
       <p>

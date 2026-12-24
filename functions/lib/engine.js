@@ -1,7 +1,26 @@
+import {
+  journeyStages,
+  received,
+  legacyStageMap,
+  pciResults,
+  finalStages,
+  workflowDestination,
+} from './applicationWorkflow.js'
+import {
+  uidField,
+  universityIds,
+  uidCourseIds,
+  studentFields,
+  mandatoryDocuments,
+  passportKey,
+  programme,
+} from './student.js'
+import { isPartnerNotice } from './noticeActivity.js'
 import { overrideFields } from './overrides.js'
 import {
   catalogueTuition,
   paidPence,
+  paidBand,
   financeEvidence,
   financeEvidenceMet,
   offerStages,
@@ -38,6 +57,7 @@ import {
 import { forms, hrTypes } from './forms.js'
 export const types = [
   ...Object.keys(forms),
+  'staffNotices',
   'messages',
   'chat',
   'applicationChat',
@@ -95,6 +115,7 @@ export const chatRoomAccess = (a, org) =>
   !org.includes('/') &&
   (a.org === org || chatAdmin(a))
 export function readable(a, t) {
+  if (t === 'staffNotices') return a.org === internal
   if (['chat', 'applicationChat', 'chatBoards'].includes(t)) return false // Loaded one room at a time through chatPage.
   if (t === 'agencies' && a.org !== internal) return true
   if (t === 'offerTemplates') return has(a, 'catalogue') || has(a, 'offer')
@@ -111,6 +132,7 @@ export function readable(a, t) {
   return has(a, readRights[t])
 }
 export function visible(a, t, r) {
+  if (t === 'staffNotices') return a.org === internal && (chatAdmin(a) || r.recipient === a.email)
   if (t === 'applicationChat' || t === 'chatBoards') return false
   if (t === 'chat') return chatRoomAccess(a, r.org)
   if (t === 'agencies' && a.org !== internal) return r.id === a.org
@@ -212,20 +234,74 @@ export async function identity(repo, email, ownerEmail = 'hallbridgedevelopment@
   const builtin = baseRoles.find((x) => x[0] === a.roleId)
   must(role ? role.org === a.org : builtin, 'Invalid role assignment')
   const grants = role?.grants || builtin[2]
+  const effective =
+    a.org === internal
+      ? grants
+      : grants.filter((p) => agencyRights.includes(p) && ceiling.includes(p))
   return {
     ...a,
+    // Compare underlying role permissions when delegating inside the same capped agency.
+    // Both people are subject to the same ceiling, even if it changes later.
+    ...(a.org !== internal && effective.includes('access')
+      ? { delegableGrants: grants.filter((p) => agencyRights.includes(p)) }
+      : {}),
     superAdmin: a.org === internal && norm(email) === ownerEmail && a.roleId === 'administrator',
-    grants:
-      a.org === internal
-        ? grants
-        : grants.filter((p) => agencyRights.includes(p) && ceiling.includes(p)),
+    grants: effective,
   }
+}
+export async function previewIdentity(db, admin, email) {
+  must(chatAdmin(admin), 'Administrator access required')
+  const agent = await identity(db, email)
+  must(agent.org !== internal, 'Select an agency member')
+  return agent
+}
+export function agentViewAudit(admin, agent, name, reference, now, id) {
+  return {
+    id,
+    org: agent.org,
+    actor: admin.name,
+    email: admin.email,
+    preview: agent.email,
+    agentName: agent.name,
+    name: 'Agent view · ' + name,
+    reference,
+    created: now,
+    updated: now,
+  }
+}
+export async function workspaceCommand(db, admin, preview, c, now, id) {
+  must(c.type !== 'leads', 'Enquiries have moved to Applications')
+  if (c.type === 'cases' && c.op === 'create')
+    must(!c.data?.leadId && !c.data?.courseIds, 'Create one application from Student details')
+  if (!preview) return command(db, admin, c, now, id)
+  const agent = await previewIdentity(db, admin, preview)
+  const result = await command(db, { ...agent, actingAdmin: admin }, c, now, id)
+  const action = [
+    c.type,
+    actions[c.op]?.label || c.op,
+    c.data?.status,
+    c.op === 'caseAction' ? c.data?.action : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  db.put(
+    'audit',
+    agentViewAudit(
+      admin,
+      agent,
+      action,
+      c.id || (typeof result === 'string' ? result : c.type),
+      now,
+      id(),
+    ),
+  )
+  return result
 }
 export async function command(db, a, c, now, id, approved = false) {
   const date = now.slice(0, 10),
     input = c.data || {},
     org = a.org,
-    actor = a.name
+    actor = (a.actingAdmin || a).name
   must(typeof c.type === 'string' && types.includes(c.type), 'Unknown record')
   const type = c.type
   const make = (t, p, key = id()) => {
@@ -239,8 +315,30 @@ export async function command(db, a, c, now, id, approved = false) {
     return row
   }
   const audit = (event, ref) =>
-    make('audit', { name: event, reference: ref, actor, email: a.email })
-  const event = (action, data) => ({ action, at: now, actor, actorEmail: a.email, ...data })
+    make('audit', { name: event, reference: ref, actor, email: (a.actingAdmin || a).email })
+  const event = (action, data) => ({
+    action,
+    at: now,
+    actor,
+    actorEmail: (a.actingAdmin || a).email,
+    ...data,
+  })
+  function uidEvent(record, value, course) {
+    const uid = validate([uidField], { universityStudentId: value }).universityStudentId
+    const entries = universityIds(record)
+    must(
+      !entries.some((e) => e.uid.trim().toLowerCase() === uid.toLowerCase()),
+      'This UID is already recorded on this application',
+    )
+    return event('University UID added', {
+      uid,
+      courseId: course.courseId || '',
+      course: [course.course, course.university, course.campus, course.intake]
+        .filter(Boolean)
+        .join(' · '),
+      ...(entries.length === 1 && !entries[0].at ? { previousUid: entries[0].uid } : {}),
+    })
+  }
   if (type === 'applicationChat' || type === 'chatBoards') fail('Use the agency chat workflow')
   if (type === 'chat') {
     must(org !== internal && input.org === org, 'Select your agency chat')
@@ -283,7 +381,8 @@ export async function command(db, a, c, now, id, approved = false) {
         a,
         {
           type: 'cases',
-          op: input.action,
+          op:
+            ctx.app.studentIntake && input.action === 'editDraft' ? 'studentDetails' : input.action,
           id: ctx.app.id,
           version: input.version,
           data: input.values || {},
@@ -324,7 +423,7 @@ export async function command(db, a, c, now, id, approved = false) {
           must(
             ['upload', 'submit', 'editDraft'].includes(input.form) &&
               has(a, input.form === 'upload' ? 'upload' : 'intake') &&
-              (input.form === 'upload' || ctx.app.stage === 'Draft'),
+              (input.form === 'upload' || ['Draft', received].includes(ctx.app.stage)),
             'Form unavailable',
           )
           payload.form = input.form
@@ -339,7 +438,7 @@ export async function command(db, a, c, now, id, approved = false) {
     }
     return make(
       ctx.type,
-      { ...payload, sender: a.name, ...(ctx.app ? { caseId: ctx.app.id } : {}) },
+      { ...payload, sender: actor, ...(ctx.app ? { caseId: ctx.app.id } : {}) },
       now + '_' + id(),
     ).id
   }
@@ -377,6 +476,24 @@ export async function command(db, a, c, now, id, approved = false) {
     if (added.length)
       docs[label] = { status: 'Uploaded', reason: '', versions: [...previous, ...added] }
   }
+  async function reservePassport(number, reference) {
+    const key = passportKey(number)
+    must(/^[A-Z0-9]{1,64}$/.test(key), 'Enter a valid passport number')
+    const previous = await db.get('passportClaims', key)
+    const matches = await db.find('cases', 'passportKey', key)
+    must(
+      (!previous || previous.reference === reference) &&
+        !matches.some((r) => !r.disposed && r.id !== reference),
+      'An application already exists for this passport. Contact Hallbridge to update the existing application.',
+    )
+    db.put('passportClaims', { id: key, reference })
+    return key
+  }
+  async function selectedCourse(key) {
+    const course = await db.get('courses', key)
+    must(course?.status === 'Active', 'Select an active course and intake')
+    return programme(course)
+  }
   const newCase = async (d, source, agency, lead) => {
     const course = await db.get('courses', d.courseId)
     must(course?.status === 'Active', 'Select an available programme')
@@ -384,7 +501,12 @@ export async function command(db, a, c, now, id, approved = false) {
     if (studentId) {
       const previous = await db.find('cases', 'studentId', studentId)
       must(
-        previous.some((r) => !r.disposed && r.org === agency && norm(r.email) === d.email),
+        previous.some(
+          (r) =>
+            !r.disposed &&
+            (r.org === agency || (lead && r.leadId === lead.id)) &&
+            norm(r.email) === d.email,
+        ),
         'Student ID and email must match a previous application',
       )
     } else {
@@ -423,6 +545,7 @@ export async function command(db, a, c, now, id, approved = false) {
         ...d,
         studentId,
         org: agency,
+        agentEmail: org === agency && agency !== internal ? a.email : '',
         route: source,
         leadId: lead?.id || '',
         source: lead?.source || source,
@@ -437,12 +560,12 @@ export async function command(db, a, c, now, id, approved = false) {
         required: requiredDocs(course, d.admissionsCircumstances),
         casRequired: casRequired(course.level, d.admissionsCircumstances),
         admissionsCircumstances: d.admissionsCircumstances || [],
-        stage: 'Draft',
+        stage: received,
         next: 'Complete application',
         docs,
         closed: null,
         stageSince: now,
-        history: [...(lead?.history || []), event('Application created', {})],
+        history: [...(lead?.history || []), event('Application created', { stage: received })],
       },
       ref,
     )
@@ -465,7 +588,62 @@ export async function command(db, a, c, now, id, approved = false) {
     d.bonusIds = bonus.map((b) => b.id)
   }
   let result
-  if (type === 'courses' && c.op === 'bulkImport') {
+  if (type === 'staffNotices') {
+    must(org === internal)
+    if (c.op === 'publish') {
+      must(chatAdmin(a))
+      const { title, text } = validate(
+        [
+          { key: 'title', label: 'headline', required: true },
+          { key: 'text', label: 'message', required: true },
+        ],
+        input,
+      )
+      must(Array.isArray(input.recipients), 'Select staff recipients')
+      const recipients = [...new Set(input.recipients)]
+      must(recipients.length > 0, 'Select at least one recipient')
+      for (const email of recipients) {
+        const member = await read('members', email)
+        must(member.org === internal && member.status === 'Active', 'Recipient is no longer active')
+        result = make(type, {
+          name: title,
+          text,
+          recipient: email,
+          sender: actor,
+          delivered: now,
+          readAt: null,
+        })
+      }
+    } else {
+      const notice = await read(type, c.id)
+      must(c.op === 'read' && notice.recipient === a.email)
+      result = update(type, notice, { readAt: notice.readAt || now })
+    }
+  } else if (['cases', 'tasks'].includes(type) && c.op === 'bulkAssign') {
+    must(org === internal && has(a, 'assign') && readable(a, type))
+    must(
+      Array.isArray(input.records) && input.records.length && input.records.length <= 50,
+      'Select up to 50 records',
+    )
+    for (const { id: key, version } of input.records) {
+      const row = await read(type, key)
+      must(version && row.updated === version, 'A selected record changed. Refresh and try again.')
+      await command(
+        db,
+        a,
+        {
+          type,
+          id: key,
+          version,
+          op: type === 'cases' ? 'assign' : 'schedule',
+          data: input.assignment,
+        },
+        now,
+        id,
+      )
+    }
+    result = { id: type }
+  } else if (type === 'courses' && c.op === 'bulkImport') {
     must(org === internal && has(a, 'catalogue'), 'Catalogue permission required')
     must(
       Array.isArray(input.rows) && input.rows.length > 0 && input.rows.length <= 25,
@@ -506,8 +684,43 @@ export async function command(db, a, c, now, id, approved = false) {
       outcomes.push({ status: change.status === 'Create' ? 'Created' : 'Updated' })
     }
     return outcomes
-  }
-  if (c.op === 'create') {
+  } else if (type === 'cases' && c.op === 'create' && !input.leadId) {
+    need(a, 'intake')
+    must(!input.courseIds, 'Select one course per application')
+    const d = validate(studentFields, input)
+    const ref = 'HB-' + id().replaceAll('-', '').toUpperCase()
+    const key = await reservePassport(d.passportNumber, ref)
+    const course = input.courseId ? await selectedCourse(input.courseId) : programme(null)
+    const firstUid = input.universityStudentId?.trim()
+      ? uidEvent({}, input.universityStudentId, course)
+      : null
+    result = make(
+      type,
+      {
+        ...d,
+        ...course,
+        studentIntake: true,
+        passportKey: key,
+        studentId: 'ST-' + id().replaceAll('-', '').toUpperCase(),
+        agentEmail: org === internal ? '' : a.email,
+        route: org === internal ? 'Direct' : 'Agency',
+        owner: org === internal ? d.adviser || '' : '',
+        stage: received,
+        stageSince: now,
+        next: 'Complete application',
+        required: mandatoryDocuments,
+        casRequired: [],
+        docs: {},
+        closed: null,
+        ...(firstUid ? { universityStudentId: firstUid.uid } : {}),
+        history: [
+          event('Application created', { stage: received }),
+          ...(firstUid ? [firstUid] : []),
+        ],
+      },
+      ref,
+    )
+  } else if (c.op === 'create') {
     if (hrTypes.includes(type)) {
       must(a.org === internal)
       if (!['attendance', 'appraisals', 'bonuses', 'warnings'].includes(type)) must(hrCan(a, type))
@@ -558,7 +771,7 @@ export async function command(db, a, c, now, id, approved = false) {
         'Choose a role from this workspace',
       )
       must(
-        (role?.grants || base[2]).every((p) => has(a, p)),
+        (role?.grants || base[2]).every((p) => (a.delegableGrants || a.grants).includes(p)),
         'Role exceeds your permissions',
       )
       must(!(await db.get(type, d.email)), 'This email already has a workspace account')
@@ -578,6 +791,7 @@ export async function command(db, a, c, now, id, approved = false) {
             (agency?.name || (agency ? 'Partner agency' : 'Hallbridge')) +
             '\nRole: ' +
             (role?.name || base[1]),
+          d.email,
         ),
         status: 'Queued',
         actor,
@@ -804,6 +1018,8 @@ export async function command(db, a, c, now, id, approved = false) {
       recipients.every((g) => g?.status === 'Active' && g.announcements === 'Opted in'),
       'Select active agencies that accept announcements',
     )
+    const noticeGroup = id()
+    const attachment = validate([{ key: 'file', type: 'file', label: 'Attachment' }], input)
     for (const g of recipients)
       result = make(type, {
         org: g.id,
@@ -811,6 +1027,8 @@ export async function command(db, a, c, now, id, approved = false) {
         actor,
         name: g.name,
         subject: title,
+        noticeGroup,
+        ...attachment,
         text,
         channel: 'Portal',
         direction: 'Outgoing',
@@ -944,6 +1162,10 @@ export async function command(db, a, c, now, id, approved = false) {
   } else if (type === 'payroll' && c.op === 'bankExport') {
     must(hrCan(a, 'payroll'))
     result = { id: 'bank transfer export' }
+  } else if (c.op === 'exportTable') {
+    need(a, 'export')
+    must(['cases', 'tasks', 'leads'].includes(type) && readable(a, type))
+    result = { id: type === 'cases' && input.pipeline ? 'Agent pipeline' : type }
   } else if (c.op === 'export') {
     need(a, 'export')
     need(a, 'reports')
@@ -973,7 +1195,92 @@ export async function command(db, a, c, now, id, approved = false) {
         email: a.email,
       })
     }
-    if (override && type === 'leads') {
+    if (type === 'cases' && c.op === 'transfer') {
+      must(chatAdmin(a) && c.version === r.updated)
+      const { reason, file } = validate(
+        [
+          { key: 'reason', label: 'reason', required: true },
+          { key: 'file', label: 'supporting evidence', type: 'file', required: true },
+        ],
+        input,
+      )
+      must(file.path.trim() && file.name.trim(), 'Upload supporting evidence')
+      const agent = input.target?.startsWith('member:')
+        ? await read('members', input.target.slice(7))
+        : null
+      if (agent)
+        must(agent.org !== internal && agent.status === 'Active', 'Select an active agency member')
+      const target = agent?.org || input.target
+      must(
+        (target !== r.org || (agent && agent.email !== r.agentEmail)) &&
+          (target === internal || (await read('agencies', target)).status === 'Active'),
+        'Select a different active agency or Direct',
+      )
+      const routeChange = {
+        from: r.org,
+        to: target,
+        fromAgent: r.agentEmail || '',
+        toAgent: agent?.email || '',
+      }
+      const change = { ...routeChange, reason, file }
+      make('audit', {
+        name: 'Application route transferred',
+        reference: r.id,
+        actor,
+        email: a.email,
+        ...change,
+      })
+      const route = target === internal ? 'Direct' : 'Agency'
+      const owner =
+        r.owner && (await db.get('members', r.owner))?.org === r.org && r.org !== internal
+          ? agent?.email || ''
+          : r.owner || ''
+      const after = { org: target, route, owner, agentEmail: agent?.email || '' }
+      const beforeJobs = new Set(currentJobs(r).map(([name]) => name))
+      const afterJobs = new Map(currentJobs({ ...r, ...after }).map((job) => [job[0], job]))
+      for (const task of await db.find('tasks', 'caseId', r.id)) {
+        if (task.status === 'Done') continue
+        if (
+          task.workflowJob &&
+          beforeJobs.has(task.workflowJob) &&
+          !afterJobs.has(task.workflowJob)
+        )
+          update('tasks', task, { status: 'Done' })
+        else if (target !== r.org && task.org === r.org && r.org !== internal)
+          update('tasks', task, { org: target, owner: agent?.email || '' })
+      }
+      for (const [name, [, team, , days, operation]] of afterJobs) {
+        if (!beforeJobs.has(name))
+          make(
+            'tasks',
+            {
+              org: internal,
+              caseId: r.id,
+              name,
+              team,
+              owner: owner && (await db.get('members', owner))?.org === internal ? owner : '',
+              due: planned(now, days),
+              status: 'To do',
+              workflowJob: name,
+              operation: operation || '',
+            },
+            r.id + '_job_' + name,
+          )
+      }
+      if (target !== r.org) {
+        for (const message of await db.find('messages', 'reference', r.id)) {
+          if (message.org !== r.org || !['Queued', 'Draft', 'Failed'].includes(message.status))
+            continue
+          if (message.agencyRecipient || message.recipientType === 'agencies')
+            update('messages', message, { status: 'Suppressed', smtpPending: false })
+          else if (r.org !== internal) update('messages', message, { org: internal, shared: false })
+        }
+      }
+      result = update(type, r, {
+        ...after,
+        history: [...(r.history || []), event('Application route transferred', routeChange)],
+      })
+    } else if (override && type === 'leads') {
       const { target, reason } = validate(overrideFields(type), input)
       result = update(type, r, {
         status: target,
@@ -1056,6 +1363,8 @@ export async function command(db, a, c, now, id, approved = false) {
           'submitted',
         ])
           if (r[k]) result[k] = r[k]
+        if (r.passportKey && (await db.get('passportClaims', r.passportKey))?.reference === r.id)
+          db.remove('passportClaims', r.passportKey)
         db.put(type, result)
       } else
         result = update(type, r, {
@@ -1094,9 +1403,78 @@ export async function command(db, a, c, now, id, approved = false) {
         notes: input.notes,
         reviewer: actor,
       })
+    } else if (type === 'cases' && c.op === 'addUniversityUid') {
+      need(a, 'intake')
+      const courseId = input.courseId || r.courseId || ''
+      must(!courseId || uidCourseIds(r).includes(courseId), 'Select a course from this application')
+      const course = courseId && courseId !== r.courseId ? await db.get('courses', courseId) : null
+      const entry = uidEvent(
+        r,
+        input.universityStudentId,
+        courseId === (r.courseId || '') ? r : { ...programme(course), courseId },
+      )
+      result = update(type, r, {
+        universityStudentId: entry.uid,
+        history: [...(r.history || []), entry],
+      })
+    } else if (type === 'cases' && c.op === 'studentDetails') {
+      need(a, 'intake')
+      const d = validate(studentFields, input)
+      const key = passportKey(d.passportNumber)
+      if (!r.passportKey || key !== r.passportKey) {
+        await reservePassport(d.passportNumber, r.id)
+        if (r.passportKey && (await db.get('passportClaims', r.passportKey))?.reference === r.id)
+          db.remove('passportClaims', r.passportKey)
+      }
+      const changed = studentFields
+        .filter((f) => String(r[f.key] || '') !== String(d[f.key] || ''))
+        .map((f) => f.label)
+      const cleared = Object.fromEntries(
+        studentFields.filter((f) => !f.required && r[f.key] && !d[f.key]).map((f) => [f.key, '']),
+      )
+      // Older clients send the scalar UID when editing a profile. Preserve previous IDs on change.
+      const submittedUid = input.universityStudentId?.trim()
+      const entry =
+        submittedUid && submittedUid !== r.universityStudentId ? uidEvent(r, submittedUid, r) : null
+      result = update(type, r, {
+        ...cleared,
+        ...d,
+        passportKey: key,
+        ...(entry ? { universityStudentId: entry.uid } : {}),
+        history: [
+          ...r.history,
+          event('Student details updated', { notes: changed.join(', ') }),
+          ...(entry ? [entry] : []),
+        ],
+      })
+    } else if (type === 'cases' && c.op === 'changeCourse') {
+      need(a, 'intake')
+      must(
+        !r.closed && !input.courseIds && input.courseId !== r.courseId,
+        'Choose a different course for an open application',
+      )
+      const course = await selectedCourse(input.courseId)
+      result = update(type, r, {
+        ...course,
+        history: [
+          ...r.history,
+          event('Course changed', {
+            fromCourseId: r.courseId || '',
+            toCourseId: course.courseId,
+            notes:
+              [r.course || 'No course selected', r.campus, r.intake].filter(Boolean).join(' · ') +
+              ' → ' +
+              [course.course, course.campus, course.intake].filter(Boolean).join(' · '),
+            stage: r.stage,
+          }),
+        ],
+      })
     } else if (type === 'cases' && c.op === 'editDraft') {
       need(a, 'intake')
-      must(r.stage === 'Draft', 'Only drafts can be edited')
+      must(
+        !r.studentIntake && ['Draft', received].includes(r.stage),
+        'Use Student details or Change course',
+      )
       const d = validate(
           forms.cases.filter((f) => f.key !== 'studentId'),
           input,
@@ -1131,8 +1509,15 @@ export async function command(db, a, c, now, id, approved = false) {
     } else if (type === 'cases' && c.op === 'entryProfile') {
       must(org === internal && has(a, 'admissions') && reviewBands.includes(input.entryProfile))
       must(
-        r.stage === 'Draft' ||
-          ['Submitted', 'Assessment', 'Awaiting documents', 'Ready for decision'].includes(r.stage),
+        ['Draft', received].includes(r.stage) ||
+          [
+            'Application Assigned for Assessment',
+            'On Hold',
+            'Submitted',
+            'Assessment',
+            'Awaiting documents',
+            'Ready for decision',
+          ].includes(r.stage),
         'Entry review is closed after a decision',
       )
       result = update(type, r, { entryProfile: input.entryProfile })
@@ -1144,7 +1529,7 @@ export async function command(db, a, c, now, id, approved = false) {
       need(a, act.right)
       must(availableDecision(r, c.op), 'This action is unavailable for this offer or decision')
       if (act.from) must(act.from.includes(r.stage), 'Action unavailable at this stage')
-      const d = validate(documentFields(act.fields, r), input),
+      const d = validate(documentFields(act.fields, r, c.op), input),
         p = {}
       if (c.op === 'note') {
         must(org === internal, 'Staff access required')
@@ -1210,6 +1595,7 @@ export async function command(db, a, c, now, id, approved = false) {
         )
       }
       if (c.op === 'submit') {
+        p.applicationWorkflow = true
         must(
           (await db.get('courses', r.courseId))?.status === 'Active',
           'The programme is no longer available. Edit the draft and choose a current programme.',
@@ -1220,9 +1606,20 @@ export async function command(db, a, c, now, id, approved = false) {
           ),
           'Complete the required document checklist',
         )
+        if (r.studentIntake) {
+          validate(studentFields, r)
+          await reservePassport(r.passportNumber, r.id)
+          must(
+            mandatoryDocuments.every(
+              (k) =>
+                ['Uploaded', 'Accepted'].includes(r.docs[k]?.status) && r.docs[k]?.versions?.length,
+            ),
+            'Upload Passport, CV and Mark sheet/Transcript',
+          )
+        }
         p.submitted = now
         p.next = 'Record the university decision'
-        if (r.leadId) {
+        if (r.leadId && !r.studentIntake) {
           const l = await read('leads', r.leadId)
           if (!l.submitted) update('leads', l, { status: 'Applied', submitted: now })
         }
@@ -1244,6 +1641,8 @@ export async function command(db, a, c, now, id, approved = false) {
       }
       if (['upload', 'query', 'requestEvidence', 'review'].includes(c.op)) {
         const prev = r.docs[d.document] || { versions: [] }
+        if (r.studentIntake && c.op === 'review' && mandatoryDocuments.includes(d.document))
+          must(d.status !== 'Not applicable', 'This document is mandatory')
         if (c.op === 'review' && d.status === 'Accepted')
           must(prev.versions.length, 'Upload evidence before accepting')
         const status = {
@@ -1264,7 +1663,8 @@ export async function command(db, a, c, now, id, approved = false) {
                 : prev.versions,
           },
         }
-        if (financeEvidence.includes(d.document) && r.financeStatus) p.financeStatus = 'Outstanding'
+        if (!r.studentIntake && financeEvidence.includes(d.document) && r.financeStatus)
+          p.financeStatus = 'Outstanding'
         if (
           c.op === 'upload' &&
           !['Statement of purpose', 'Offer condition documents'].includes(d.document) &&
@@ -1294,7 +1694,7 @@ export async function command(db, a, c, now, id, approved = false) {
         )
           p.stage = 'Assessment'
       }
-      if (c.op === 'ready')
+      if (c.op === 'ready' || (c.op === 'sendForSubmission' && !r.studentIntake))
         must(
           r.required.every((k) => ['Accepted', 'Not applicable'].includes(r.docs[k]?.status)),
           'Review each required document first',
@@ -1303,7 +1703,7 @@ export async function command(db, a, c, now, id, approved = false) {
         p.visaCircumstances = d.visaCircumstances || []
         p.visaRequired = visaRequired(p.visaCircumstances)
       }
-      if (c.op === 'visa') {
+      if (c.op === 'visa' && !r.studentIntake) {
         must(Array.isArray(r.visaRequired), 'Review the visa document requirements first')
         const missing = ['Passport', ...r.visaRequired].filter(
           (k) => r.docs[k]?.status !== 'Accepted',
@@ -1362,10 +1762,10 @@ export async function command(db, a, c, now, id, approved = false) {
         p.checkpoints = { ...r.checkpoints, [d.checkpoint]: d.date }
       }
       if (['offer', 'revise', 'universityOffer'].includes(c.op)) {
-        p.offerType = d.conditions ? 'Conditional' : 'Unconditional'
+        p.offerType = r.studentIntake || d.conditions ? 'Conditional' : 'Unconditional'
         p.conditionsMet = !d.conditions
       }
-      if (c.op === 'conditions') {
+      if (c.op === 'conditions' && (!r.applicationWorkflow || r.offerType)) {
         p.conditionsMet = false
         p.offerType = 'Conditional'
       }
@@ -1381,12 +1781,12 @@ export async function command(db, a, c, now, id, approved = false) {
         )
           p.stage = 'Unconditional offer'
       }
-      if (c.op === 'cas')
+      if (c.op === 'cas' && !r.studentIntake)
         must(
           (r.casRequired || []).every((k) => r.docs[k]?.status === 'Accepted'),
           'Review the final qualification evidence before recording CAS',
         )
-      if (c.op === 'cas') {
+      if (c.op === 'cas' && !r.studentIntake) {
         if (!d.file)
           d.file = r.history
             .filter((e) => e.action === 'Upload CAS letter' && e.reference === d.reference)
@@ -1402,7 +1802,29 @@ export async function command(db, a, c, now, id, approved = false) {
           'Verify the minimum deposit first',
         )
       }
-      if (c.op === 'conditions') p.conditions = d.conditions
+      if (r.studentIntake && c.op === 'confirmFunds') {
+        must(paidPence(r) > 0, 'Record a verified fee deposit before confirming university receipt')
+        const tuitionPence = Math.round(Number(d.tuition) * 100)
+        must(
+          /^\d+(?:\.\d{1,2})?$/.test(d.tuition) &&
+            Number.isSafeInteger(tuitionPence) &&
+            tuitionPence > 0 &&
+            (!r.tuitionPence || r.tuitionPence === tuitionPence),
+          'Use the confirmed tuition fee for this course',
+        )
+        must(
+          paidPence(r) >= Math.ceil(tuitionPence / 2),
+          'Verified receipts must cover the minimum 50% deposit',
+        )
+        p.tuitionPence = tuitionPence
+        p.fundsConfirmed = { reference: d.reference, date: d.date, by: actor }
+      }
+      if (r.studentIntake && c.op === 'universityOffer') {
+        p.offerType = 'Conditional'
+        p.conditionsMet = false
+      }
+      if (['conditions', 'sendForSubmission'].includes(c.op) && d.conditions)
+        p.conditions = d.conditions
       if (['offer', 'revise', 'universityOffer'].includes(c.op)) p.conditions = d.conditions || ''
       const requestedDocuments = []
       if (p.offerType === 'Conditional' && d.conditions)
@@ -1469,15 +1891,16 @@ export async function command(db, a, c, now, id, approved = false) {
         if (override) {
           p.stage = d.target
           p.closed = null
-          p.finalPciFailure = d.target === 'PCI failed'
+          p.finalPciFailure = ['PCI failed', pciResults[3]].includes(d.target)
+          if (finalStages.includes(d.target)) p.closed = now
           p.next = 'Review application'
           p.due = null
-          if (d.target !== 'Draft' && !r.submitted) p.submitted = now
-          if (d.target === 'Unconditional offer') {
+          if (!['Draft', received].includes(d.target) && !r.submitted) p.submitted = now
+          if (['Unconditional offer', 'UCO Issued'].includes(d.target)) {
             p.offerType = 'Unconditional'
             p.conditionsMet = true
           }
-          if (d.target === 'Conditional offer') {
+          if (['Conditional offer', 'Conditional Offer Issued'].includes(d.target)) {
             p.offerType = 'Conditional'
             p.conditionsMet = false
           }
@@ -1491,15 +1914,62 @@ export async function command(db, a, c, now, id, approved = false) {
           }
           d.from = r.stage
         }
-        if (c.op === 'pci')
-          p.stage =
-            d.result === 'Pending' ? r.stage : d.result === 'Passed' ? 'Deposit due' : 'PCI failed'
-        if (c.op === 'pci' && d.result === 'Failed') p.finalPciFailure = true
-        if (c.op === 'revise' && offerStages.includes(r.stage)) p.stage = 'Conditional offer'
-        if (c.op === 'universityOffer')
-          p.stage = d.conditions ? 'Conditional offer' : 'Unconditional offer'
-        if (c.op === 'outcome') p.stage = 'Visa ' + d.result.toLowerCase()
-        if (c.op === 'enrol') p.stage = d.result === 'Expected' ? r.stage : d.result
+        if (r.applicationWorkflow && !override) {
+          p.stage = workflowDestination(c.op, d, act.to, r.stage)
+          if (c.op === 'pci') {
+            p.pciResult = d.result
+            p.pciAttempts = r.stage === 'PCI resit' ? 2 : 1
+            p.finalPciFailure = d.result === pciResults[3]
+          }
+          if (c.op === 'cas' && r.studentIntake)
+            must(r.fundsConfirmed, 'Confirm university receipt of funds before issuing CAS')
+          if (c.op === 'universityOffer') {
+            p.offerType = 'Conditional'
+            p.conditions = d.conditions || r.conditions || ''
+            p.conditionsMet = !p.conditions
+          }
+          if (finalStages.includes(p.stage) && p.stage !== r.stage) p.closed = now
+        } else if (!override) {
+          if (c.op === 'pci')
+            p.stage =
+              d.result === 'Pending'
+                ? r.stage
+                : d.result === 'Passed'
+                  ? 'Deposit due'
+                  : 'PCI failed'
+          if (c.op === 'pci' && d.result === 'Failed') p.finalPciFailure = true
+          if (c.op === 'revise' && offerStages.includes(r.stage)) p.stage = 'Conditional offer'
+          if (c.op === 'universityOffer')
+            p.stage = d.conditions ? 'Conditional offer' : 'Unconditional offer'
+          if (r.studentIntake) {
+            if (c.op === 'universityOffer') p.stage = 'Conditional offer'
+            if (c.op === 'unconditional') p.stage = 'Unconditional offer'
+            if (c.op === 'pci' && d.result !== 'Pending') {
+              const attempts =
+                r.pciAttempts || (['PCI resit', 'Retest approved'].includes(r.stage) ? 1 : 0)
+              must(attempts < 2, 'Both online pre-CAS attempts have been used')
+              p.pciAttempts = attempts + 1
+              p.stage = d.result === 'Passed' ? 'PCI passed' : 'PCI failed'
+              p.finalPciFailure = d.result === 'Failed' && p.pciAttempts === 2
+            }
+          }
+          if (c.op === 'outcome') p.stage = 'Visa ' + d.result.toLowerCase()
+          if (c.op === 'enrol') p.stage = d.result === 'Expected' ? r.stage : d.result
+        }
+        if (c.op === 'updateJourney') {
+          p.stage = legacyStageMap[r.stage]
+          p.applicationWorkflow = true
+        }
+        if (override)
+          p.applicationWorkflow =
+            journeyStages.includes(d.target) &&
+            (!Object.hasOwn(legacyStageMap, d.target) || !!r.applicationWorkflow)
+        if (d.paymentStatus) p.paymentStatus = d.paymentStatus
+        const uid =
+          c.op === 'ysj' && d.universityStudentId && d.universityStudentId !== r.universityStudentId
+            ? uidEvent(r, d.universityStudentId, r)
+            : null
+        if (uid) p.universityStudentId = uid.uid
         const { handoff, handoffOwner, ...publicUpdate } = d
         if (handoff || handoffOwner || p.stage !== r.stage)
           make('notes', {
@@ -1511,7 +1981,15 @@ export async function command(db, a, c, now, id, approved = false) {
             actor,
             org: internal,
           })
-        p.history = [...r.history, event(act.label, { ...publicUpdate, stage: p.stage })]
+        p.history = [
+          ...r.history,
+          ...(uid ? [uid] : []),
+          event(act.label, { ...publicUpdate, stage: p.stage }),
+        ]
+        if (c.op === 'payment' && !d.paymentStatus && d.verification === 'Verified') {
+          const band = paidBand({ ...r, history: p.history })
+          if (band) p.paymentStatus = band
+        }
         if (p.stage !== r.stage) p.stageSince = now
         if (c.op === 'assign')
           for (const task of await db.find('tasks', 'caseId', r.id))
@@ -1529,21 +2007,39 @@ export async function command(db, a, c, now, id, approved = false) {
             'Did not enrol',
           ].includes(p.stage)
         )
-          p.closed = now
+          p.closed = r.studentIntake && p.stage === 'PCI failed' && !p.finalPciFailure ? null : now
         if (p.stage !== r.stage && autoTasks[c.op]) {
           const [name, days] = autoTasks[c.op]
           p.next = name
           p.due = planned(now, days)
         }
-        if (c.op === 'retest') p.closed = null
+        if (c.op === 'retest' || (c.op === 'resit' && r.studentIntake)) p.closed = null
         const jobs = currentJobs({ ...r, ...p })
-        if (p.stage !== r.stage && jobs.length) {
+        if (
+          jobs.length &&
+          (p.stage !== r.stage ||
+            ((r.applicationWorkflow || p.applicationWorkflow) &&
+              jobs[0][0] !== r.next &&
+              [
+                'confirmFunds',
+                'financeReview',
+                'depositReview',
+                'visaChecklist',
+                'payment',
+                'updateJourney',
+              ].includes(c.op)))
+        ) {
           p.next = jobs[0][0]
           p.due = planned(now, jobs[0][3])
         }
-        if (p.financeStatus === 'Requirements met')
+        if (!r.applicationWorkflow && p.financeStatus === 'Requirements met')
           p.next = r.conditions && !r.conditionsMet ? 'Confirm offer conditions met' : 'Record CAS'
-        if (p.conditionsMet && r.financeStatus === 'Requirements met' && !p.closed)
+        if (
+          !r.applicationWorkflow &&
+          p.conditionsMet &&
+          r.financeStatus === 'Requirements met' &&
+          !p.closed
+        )
           p.next = 'Record CAS'
         if (p.closed) p.next = 'Review outcome history'
         result = update(type, r, p)
@@ -1555,6 +2051,10 @@ export async function command(db, a, c, now, id, approved = false) {
             'conditions',
             'revise',
             'financeReview',
+            'updateJourney',
+            'visaChecklist',
+            'confirmFunds',
+            'depositReview',
             'payment',
             'review',
             'requestEvidence',
@@ -1634,7 +2134,7 @@ export async function command(db, a, c, now, id, approved = false) {
           universityOffer: 'universityOffer',
           revise: 'offer',
           mock: 'mock',
-          pci: d.result === 'Passed' ? 'depositReminder' : 'pci',
+          pci: !r.studentIntake && d.result === 'Passed' ? 'depositReminder' : 'pci',
           payment: 'payment',
           cas: 'cas',
           outcome: 'visa',
@@ -1660,8 +2160,10 @@ export async function command(db, a, c, now, id, approved = false) {
           ].filter(Boolean)) {
             const agencyRecipient = recipient.id !== r.id
             if (agencyRecipient && recipient.status !== 'Active') continue
-            for (const channel of ['Email', 'WhatsApp'].filter((ch) =>
-              recipient.preference?.includes(ch),
+            for (const channel of ['Email', 'WhatsApp'].filter(
+              (ch) =>
+                recipient.preference?.includes(ch) &&
+                (ch === 'Email' ? recipient.email : recipient.whatsapp || recipient.phone),
             ))
               make('messages', {
                 org: r.org,
@@ -1845,6 +2347,12 @@ export async function command(db, a, c, now, id, approved = false) {
           shared: !!r.agencyRecipient,
           queuedBy: a.email,
         })
+      } else if (c.op === 'noticeOpened') {
+        must(isPartnerNotice(r))
+        result =
+          org === internal || a.actingAdmin || r.readBy?.includes(a.email)
+            ? r
+            : update(type, r, { readBy: [...(r.readBy || []), a.email] })
       } else if (c.op === 'read') {
         must(org !== internal && r.shared)
         result = update(type, r, { readBy: [...new Set([...(r.readBy || []), a.email])] })
@@ -1914,7 +2422,7 @@ export async function command(db, a, c, now, id, approved = false) {
           (await db.get('roles', 'builtin_' + r.org + '_' + r.roleId)),
         priorGrants = prior?.grants || baseRoles.find((x) => x[0] === r.roleId)?.[2] || []
       must(
-        priorGrants.every((p) => a.grants.includes(p)),
+        priorGrants.every((p) => (a.delegableGrants || a.grants).includes(p)),
         'Account has permissions outside your authority',
       )
       if (c.op === 'resetCredential') {
@@ -1929,7 +2437,7 @@ export async function command(db, a, c, now, id, approved = false) {
             ? role.org === r.org
             : base && ['agent', 'partner'].includes(base[0]) === (r.org !== internal),
         )
-        must((role?.grants || base[2]).every((p) => has(a, p)))
+        must((role?.grants || base[2]).every((p) => (a.delegableGrants || a.grants).includes(p)))
         result = update(type, r, { roleId: input.roleId })
       } else {
         must(['Active', 'Disabled'].includes(input.status))
@@ -2088,6 +2596,17 @@ export async function command(db, a, c, now, id, approved = false) {
         const d = validate(forms.payroll, { ...input, employee: r.employee, month: r.month })
         await calculateSlip(d, await read('employees', r.employee))
         result = update(type, r, d)
+      } else if (type === 'employees' && c.op === 'staffProfile') {
+        must(hr)
+        const fields = forms.employees.filter((f) =>
+          ['department', 'country', 'team', 'location'].includes(f.key),
+        )
+        result = update(type, r, {
+          country: '',
+          team: '',
+          location: '',
+          ...validate(fields, input),
+        })
       } else if (type === 'employees' && c.op === 'salary') {
         must(hr)
         const d = validate(salaryFields, input)
@@ -2205,9 +2724,10 @@ export async function command(db, a, c, now, id, approved = false) {
     } else fail('Unsupported action')
   }
   must(result, 'Action unavailable')
-  audit(
-    type + ' · ' + (actions[c.op]?.label || c.op) + (input.status ? ' · ' + input.status : ''),
-    result.id,
-  )
+  if (!a.actingAdmin)
+    audit(
+      type + ' · ' + (actions[c.op]?.label || c.op) + (input.status ? ' · ' + input.status : ''),
+      result.id,
+    )
   return result.id
 }

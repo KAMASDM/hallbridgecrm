@@ -4,7 +4,7 @@ import { ArrowRight, CircleHelp, X } from 'lucide-react'
 
 const paths = {
   administrator: ['access', 'agencies', 'courses', 'settings', 'reports'],
-  counsellor: ['leads', 'cases', 'tasks', 'messages'],
+  counsellor: ['cases', 'tasks', 'messages'],
   assessor: ['cases', 'tasks', 'messages'],
   officer: ['cases', 'messages', 'tasks'],
   lead: ['tasks', 'cases', 'reports'],
@@ -26,8 +26,6 @@ const instructions = {
   tasks:
     'Open a task to review its owner, due date and linked application. Mark it done when the work is complete.',
   messages: 'Open a message to review its recipient, application reference and delivery status.',
-  leads:
-    'Record the enquiry and follow-up date. The assigned adviser records each conversation. When the student registers, set the enquiry status to Applied. In Applications, choose New application, select that enquiry and its university programmes, then continue to Documents.',
   hr: 'Choose an HR tab and open a record to see the actions available to you.',
   cases: 'Select a student to see the current step, required documents and available actions.',
 }
@@ -50,7 +48,7 @@ function instruction(key, actor) {
   if (key === 'cases' && has('intake') && !has('upload'))
     return 'Save the draft and review its checklist. A colleague with upload permission can add the required evidence before submission.'
   if (key === 'cases' && has('intake'))
-    return 'Start an application, select the programme and save the draft. Open Documents to upload the required evidence before submitting.'
+    return 'Start an application with the student’s name, passport number, country and email. Select one course and upload the passport, CV and mark sheet or transcript before submission.'
   if (key === 'hr' && has('hrPayroll'))
     return 'Open Payroll, prepare the monthly run and review deductions before approving payslips.'
   if (key === 'agencies' && actor.org !== 'hallbridge')

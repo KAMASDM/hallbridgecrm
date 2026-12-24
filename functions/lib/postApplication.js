@@ -1,3 +1,10 @@
+import {
+  received,
+  paymentBands,
+  stageActions,
+  workflowTeam,
+  journeyStages,
+} from './applicationWorkflow.js'
 // Tuition and the deposit threshold are stored in GBP pence.
 export function catalogueTuition(text = '') {
   const match = /^(?:£|GBP\s+)([\d,]+(?:\.\d{1,2})?)(?=\s|$)/i.exec(text.trim())
@@ -17,6 +24,11 @@ export function paidPence(record) {
   }
   return [...receipts.values()].reduce((sum, value) => sum + value, 0)
 }
+export function paidBand(record) {
+  const paid = paidPence(record)
+  if (!record.tuitionPence || !paid) return ''
+  return paymentBands[paid >= Math.ceil(record.tuitionPence / 2) ? 1 : 0]
+}
 export const money = (pence) =>
   new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100)
 export const financeEvidence = ['Pre-CAS financial evidence', 'Approved-clinic TB certificate']
@@ -31,6 +43,7 @@ export const interviewStages = [
   'Mock PCI',
   'Mock PCI 1',
   'Mock PCI 2',
+  'Mock PCI 3',
   'Formal PCI',
   'PCI resit',
   'Retest approved',
@@ -46,6 +59,7 @@ export const checks = {
   'Right to Study check completed': ['Travel', 'Enrolled'],
 }
 export function teamFor(stage) {
+  if (journeyStages.includes(stage)) return workflowTeam(stage)
   if (stage === 'Draft') return 'Sales'
   if ([...offerStages, ...interviewStages, 'PCI failed'].includes(stage)) return 'Conversion'
   if (
@@ -119,8 +133,87 @@ export const workflowJobs = [
 ]
 export function currentJobs(r) {
   if (r.closed) return []
+  if (r.applicationWorkflow || r.stage === received) {
+    let op = stageActions[r.stage]?.[0]
+    const labels = {
+      submit: 'Submit for assessment',
+      sendForSubmission: 'Complete assessment',
+      resumeAssessment: 'Review pending information',
+      ysj: 'Submit application to YSJ',
+      universityOffer: 'Record conditional offer letter',
+      mock: 'Book Mock PCI 1',
+      mockTwo: 'Record Mock PCI 1 feedback',
+      formalBooking: 'Record mock feedback and book Formal PCI',
+      pci: 'Record Formal PCI result',
+      resit: 'Book second Formal PCI attempt',
+      awaitUco: 'Review UCO documents',
+      unconditional: 'Record UCO letter',
+      beginCas: 'Start CAS document review',
+      awaitCas: 'Review CAS documents',
+      confirmFunds: 'Confirm university receipt of funds',
+      financeReview: 'Review financial and TB documents',
+      depositReview: 'Confirm tuition and deposit',
+      payment: 'Record fee deposit',
+      cas: 'Record CAS issuance',
+      visa: 'Record visa application',
+      visaChecklist: 'Review visa checklist',
+      outcome: 'Record visa decision',
+      enrol: 'Record enrolment status',
+    }
+    if (op === 'cas' && r.studentIntake && !r.fundsConfirmed)
+      op =
+        paidPence(r) && (!r.tuitionPence || paidPence(r) >= Math.ceil(r.tuitionPence / 2))
+          ? 'confirmFunds'
+          : 'payment'
+    if (op === 'cas' && !r.studentIntake && r.financeStatus !== 'Requirements met')
+      op = 'financeReview'
+    if (r.stage === 'Waiting for CAS' && !r.studentIntake && !r.tuitionPence) op = 'depositReview'
+    if (op === 'visa' && !r.studentIntake && !r.visaRequired) op = 'visaChecklist'
+    return op ? [[labels[op], workflowTeam(r.stage), [r.stage], 3, op]] : []
+  }
   const depositMet = r.tuitionPence > 0 && paidPence(r) >= Math.ceil(r.tuitionPence / 2)
   const cleared = r.financeStatus === 'Requirements met' && financeEvidenceMet(r)
+  if (r.studentIntake) {
+    const canConfirm = paidPence(r) > 0 && (!r.tuitionPence || depositMet)
+    const milestones = [
+      [
+        'Record university decision',
+        'Admissions',
+        ['Submitted', 'Assessment', 'Ready for decision'],
+        'accept',
+      ],
+      ['Issue conditional offer', 'Admissions', ['Accepted'], 'offer'],
+      ['Book Delhi mock interview', 'Conversion', ['Conditional offer', 'Offer received'], 'mock'],
+      ['Book second Delhi mock', 'Conversion', ['Mock PCI', 'Mock PCI 1'], 'mockTwo'],
+      [
+        'Book online pre-CAS interview',
+        'Conversion',
+        ['Mock PCI 2', 'Mock PCI 3'],
+        'formalBooking',
+      ],
+      [
+        'Record online pre-CAS result',
+        'Conversion',
+        ['Formal PCI', 'PCI resit', 'Retest approved'],
+        'pci',
+      ],
+      ['Book final pre-CAS attempt', 'Conversion', ['PCI failed'], 'resit'],
+      ['Issue unconditional offer', 'Admissions', ['PCI passed'], 'unconditional'],
+      [
+        canConfirm ? 'Confirm university receipt of funds' : 'Record fee deposit',
+        'Compliance',
+        ['Unconditional offer', 'Payment', 'Deposit due', 'Financial and TB documents'],
+        canConfirm ? 'confirmFunds' : 'payment',
+      ],
+      ['Issue CAS', 'Compliance', ['University funds confirmed'], 'cas'],
+      ['Record visa application', 'Compliance', ['CAS issued'], 'visa'],
+      ['Record visa outcome', 'Compliance', ['Visa submitted'], 'outcome'],
+      ['Record enrolment', 'Compliance', ['Visa granted', 'Travel', 'Deferred'], 'enrol'],
+    ]
+    return milestones
+      .filter(([, , stages]) => stages.includes(r.stage))
+      .map(([name, team, stages, op]) => [name, team, stages, 3, op])
+  }
   return workflowJobs.filter(
     ([name, , stages]) =>
       stages.includes(r.stage) &&
@@ -135,13 +228,50 @@ export function currentJobs(r) {
 export function hasOffer(r) {
   return (
     !!r.offerType ||
-    offerStages.includes(r.stage) ||
+    [...offerStages, 'Conditional Offer Issued', 'UCO Issued'].includes(r.stage) ||
     (r.history || []).some(
-      (e) => offerStages.includes(e.stage) || e.action === 'Issue conditional offer',
+      (e) =>
+        [...offerStages, 'Conditional Offer Issued', 'UCO Issued'].includes(e.stage) ||
+        e.action === 'Issue conditional offer',
     )
   )
 }
 export function availableDecision(r, op) {
+  if (op === 'updateJourney') return !r.applicationWorkflow && !r.closed && !r.finalPciFailure
+  if (op === 'payment' || op === 'paymentStatus') return true
+  if (r.applicationWorkflow || r.stage === received) {
+    if (['assign', 'upload', 'review', 'note', 'override'].includes(op)) return true
+    if (
+      op === 'conditions' ||
+      op === 'visaChecklist' ||
+      op === 'requestEvidence' ||
+      op === 'feedback' ||
+      op === 'revise'
+    )
+      return !r.closed
+    if (op === 'confirmFunds') return r.studentIntake
+    if (op === 'financeReview' || op === 'depositReview') return !r.studentIntake
+    return (stageActions[r.stage] || []).includes(op)
+  }
+  if (!r.studentIntake && ['mockThree', 'confirmFunds'].includes(op)) return false
+  if (r.studentIntake) {
+    if (op === 'mock') return ['Conditional offer', 'Offer received'].includes(r.stage)
+    if (op === 'offer' || op === 'universityOffer') return r.stage === 'Accepted'
+    if (op === 'revise' || op === 'conditions') return r.offerType === 'Conditional'
+    if (['clearConditions', 'depositReview', 'financeReview', 'retest', 'casLetter'].includes(op))
+      return false
+    if (op === 'unconditional') return r.stage === 'PCI passed'
+    if (op === 'resit')
+      return r.stage === 'PCI failed' && !r.finalPciFailure && (r.pciAttempts || 1) < 2
+    if (op === 'confirmFunds')
+      return [
+        'Unconditional offer',
+        'Deposit due',
+        'Payment',
+        'Financial and TB documents',
+      ].includes(r.stage)
+    if (op === 'cas') return r.stage === 'University funds confirmed'
+  }
   if (['conditions', 'clearConditions', 'withdrawOffer'].includes(op))
     return !!r.conditions && !r.conditionsMet
   if (op === 'retest') return !r.finalPciFailure

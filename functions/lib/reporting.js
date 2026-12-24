@@ -18,7 +18,25 @@ export const dimensions = [
   'route',
 ]
 const rate = (n, d) => (d ? ((100 * n) / d).toFixed(1) + '%' : '')
-const reached = (a, stage) => a.stage === stage || a.history?.some((e) => e.stage === stage)
+const equivalents = {
+  'Conditional offer': ['Conditional Offer Issued'],
+  'Unconditional offer': ['UCO Issued'],
+  'CAS issued': ['CAS Issued'],
+  'Visa submitted': ['Visa Applied'],
+  'Visa granted': ['Visa Issued'],
+  'Visa refused': ['Visa Refusal'],
+  Enrolled: ['Enrolment Done'],
+  'PCI passed': ['Cleared – First Attempt', 'Cleared – Second Attempt'],
+  'PCI failed': ['Failed – First Attempt', 'Failed – Second Attempt'],
+}
+export function reached(a, stage) {
+  const matches = (value) => value === stage || equivalents[stage]?.includes(value)
+  return (
+    matches(a.stage) ||
+    matches(a.pciResult) ||
+    a.history?.some((e) => matches(e.stage) || matches(e.result))
+  )
+}
 export function reporting(
   data,
   { tab = reportNames[0], filter = {}, group = 'Agency' } = {},
@@ -42,12 +60,7 @@ export function reporting(
   )
   const apps = data.cases.filter((a) => within(a.submitted) && fits(a)),
     appById = new Map(data.cases.map((a) => [a.id, a]))
-  const leads = data.leads.filter(
-    (l) =>
-      (!l.org || l.org === 'hallbridge') &&
-      within(l.created) &&
-      fits({ ...appById.get(l.caseId), ...l, route: 'Direct' }),
-  )
+  const started = data.cases.filter((a) => within(a.created) && fits(a))
   const groups = new Map()
   for (const a of apps) {
     const key = by(group, a) || 'Unspecified'
@@ -65,15 +78,20 @@ export function reporting(
   const dateBasis =
     tab === reportNames[5]
       ? 'Agency creation dates and message timestamps'
-      : 'Application submission dates and direct enquiry capture dates'
+      : 'Application creation and submission dates'
   if (tab === reportNames[0]) {
-    const converted = leads.filter((l) => ['Applied', 'Converted'].includes(l.status)).length
+    const submitted = started.filter((a) => a.submitted).length
     summary(
       tab,
       ['Milestone', 'Count', 'Denominator', 'Rate'],
       [
-        ['Direct enquiries', leads.length, '', ''],
-        ['Direct leads converted', converted, leads.length, rate(converted, leads.length)],
+        ['Applications started', started.length, '', ''],
+        [
+          'Started applications submitted',
+          submitted,
+          started.length,
+          rate(submitted, started.length),
+        ],
         ['Direct applications', apps.filter((a) => a.route === 'Direct').length, '', ''],
         ['Agency applications', apps.filter((a) => a.route === 'Agency').length, '', ''],
         ['Distinct students', new Set(apps.map((a) => a.studentId || a.id)).size, '', ''],
@@ -115,10 +133,20 @@ export function reporting(
   } else if (tab === reportNames[2]) {
     const rows = []
     for (const [key, l] of groups)
-      for (const stage of ['Rejected', 'PCI failed', 'Visa refused', 'Not proceeding']) {
+      for (const stage of [
+        'Rejected',
+        'PCI failed',
+        'Visa refused',
+        'Not proceeding',
+        'Dropout',
+        'Rejected by University',
+        'CAS Withdrawn',
+      ]) {
         const reasons = new Map()
         for (const a of l.filter((r) => reached(r, stage))) {
-          const e = (a.history || []).find((v) => v.stage === stage)
+          const e = (a.history || []).find((v) =>
+            reached({ stage: v.stage, pciResult: v.result }, stage),
+          )
           const reason = e?.reason || e?.notes || 'Unspecified'
           reasons.set(reason, 1 + (reasons.get(reason) || 0))
         }
@@ -187,9 +215,15 @@ export function reporting(
               l.filter((a) => !a.owner && !a.closed).length,
               l.filter((a) => a.due && a.due < now.slice(0, 10) && !a.closed).length,
               l.filter((a) =>
-                ['Rejected', 'PCI failed', 'Visa refused', 'Not proceeding'].some((s) =>
-                  reached(a, s),
-                ),
+                [
+                  'Rejected',
+                  'PCI failed',
+                  'Visa refused',
+                  'Not proceeding',
+                  'Dropout',
+                  'Rejected by University',
+                  'CAS Withdrawn',
+                ].some((s) => reached(a, s)),
               ).length,
             ]
           : []),
@@ -226,15 +260,13 @@ export function reporting(
       )
       summary(
         'Workload',
-        ['Unassigned applications', 'Overdue work items', 'Overdue lead follow-ups'],
+        ['Unassigned applications', 'Overdue work items', 'Overdue student follow-ups'],
         [
           [
             apps.filter((a) => !a.owner && !a.closed).length,
             intakeTasks.filter((t) => t.due && t.due < now.slice(0, 10)).length,
-            leads.filter(
-              (l) =>
-                !['Applied', 'Closed', 'Converted'].includes(l.status) && l.due < now.slice(0, 10),
-            ).length,
+            started.filter((a) => !a.closed && a.followUpDate && a.followUpDate < now.slice(0, 10))
+              .length,
           ],
         ],
       )

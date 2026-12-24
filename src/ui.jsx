@@ -101,7 +101,7 @@ const enquirySteps = [
       [
         GraduationCap,
         'Study interests',
-        ['currentEducation', 'destination', 'interest', 'enquiryNotes'],
+        ['currentEducation', 'destination', 'interest', 'campus', 'intake', 'enquiryNotes'],
       ],
       [
         ClipboardList,

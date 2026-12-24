@@ -89,6 +89,12 @@ test('direct enquiry converts, documents are versioned, retest and visa evidence
   assert.equal((await db.get('leads', lead)).status, 'Applied')
   assert.equal((await db.find('messages', 'reference', lead)).length, 1)
   await step('assign', { owner: admin.email, next: 'Assess file', due: '2026-12-23' })
+  // Continue this regression with a record already on the legacy assessment path.
+  db.put('cases', {
+    ...(await db.get('cases', id)),
+    stage: 'Submitted',
+    applicationWorkflow: false,
+  })
   await step('assess', { notes: 'Reviewing' })
   await step('query', { document: 'Passport', reason: 'Clearer copy' })
   await step('upload', { document: 'Passport', file })
@@ -401,7 +407,7 @@ test('programme availability is checked again when submitting a saved draft', as
   await act('cases', 'upload', { document: 'Passport', file }, draft)
   await act('courses', 'status', { status: 'Archived' }, 'programme')
   await assert.rejects(act('cases', 'submit', {}, draft), /no longer available/)
-  assert.equal((await db.get('cases', draft)).stage, 'Draft')
+  assert.equal((await db.get('cases', draft)).stage, 'Application Received')
 })
 test('role preset changes and agency-wide permission caps take effect on the next request', async () => {
   const { act, db } = fixture()
@@ -585,6 +591,7 @@ test('partner notices stay in the intended workspace and retain replies and read
     recipients: ['north'],
     title: 'June intake',
     text: 'Check the updated dates.',
+    file,
   })
   const partner = {
     org: 'north',
@@ -594,6 +601,7 @@ test('partner notices stay in the intended workspace and retain replies and read
   }
   await act('messages', 'read', {}, notice, partner)
   const row = await db.get('messages', notice)
+  assert.deepEqual(row.file, file)
   assert.deepEqual(row.readBy, [partner.email])
   assert.equal(visible({ ...partner, org: 'south' }, 'messages', row), false)
   const reply = await act('messages', 'reply', { text: 'Reviewed' }, notice, partner)
@@ -634,7 +642,7 @@ test('registration shares student evidence and retains independent university ou
     act('cases', 'create', { leadId: lead, courseIds: ['programme'] }),
     /Applied/,
   )
-  await assert.rejects(act('cases', 'create', student), /Applied/)
+  await assert.rejects(act('cases', 'create', student), /country|passport/i)
   await act('leads', 'status', { status: 'Applied' }, lead)
   const first = await act('cases', 'create', { leadId: lead, courseIds: ['programme', 'second'] })
   const registered = await db.get('leads', lead)
@@ -659,13 +667,16 @@ test('registration shares student evidence and retains independent university ou
   await assert.rejects(act('cases', 'submit', {}, second), /checklist/)
   await upload(second, 'Statement of purpose')
   for (const id of [first, second]) await act('cases', 'submit', {}, id)
-  await act('cases', 'accept', { date: '2026-12-21' }, first)
+  for (const document of (await db.get('cases', first)).required)
+    await act('cases', 'review', { document, status: 'Accepted', reason: 'Verified' }, first)
+  await act('cases', 'sendForSubmission', {}, first)
+  await act('cases', 'ysj', { date: '2026-12-21', reference: 'YSJ', notes: 'Submitted' }, first)
   await act('cases', 'reject', { date: '2026-12-21', reason: 'University decision' }, second)
   await act('cases', 'universityOffer', { date: '2026-12-22', file }, first)
   const offered = await db.get('cases', first)
-  assert.equal(offered.stage, 'Unconditional offer')
+  assert.equal(offered.stage, 'Conditional Offer Issued')
   assert.equal((await db.get('cases', second)).stage, 'Rejected')
-  assert.equal((await db.get('cases', third)).stage, 'Draft')
+  assert.equal((await db.get('cases', third)).stage, 'Application Received')
   assert.equal(
     projectRow({ ...admin, grants: ['evidence'] }, 'cases', offered).history.at(-1).file,
     undefined,
@@ -845,4 +856,80 @@ test('a super admin can reopen a closed enquiry and its follow-up', async () => 
   assert.equal(reopened.closed, null)
   assert.equal(reopened.history.at(-1).reason, 'Student called back')
   assert.ok((await db.find('tasks', 'leadId', id)).some((task) => task.status === 'To do'))
+})
+
+test('capped agency administrator can invite an adviser and the invitation identifies the recipient', async () => {
+  const { db, act } = fixture()
+  const org = 'capped-agency'
+  db.put('agencies', { id: org, status: 'Active', allowedRights: ['access', 'admissions'] })
+  const email = 'manager@example.test'
+  db.put('members', {
+    id: email,
+    email,
+    name: 'Agency manager',
+    org,
+    roleId: 'partner',
+    status: 'Active',
+  })
+  const manager = await identity(db, email)
+  const id = await act(
+    'members',
+    'create',
+    { name: 'Second adviser', email: 'New+Agency@example.test', roleId: 'agent' },
+    null,
+    manager,
+  )
+  const adviser = await identity(db, id)
+  assert.equal(adviser.org, org)
+  assert.deepEqual(adviser.grants, ['admissions'])
+  const [invitation] = await db.find('messages', 'destination', id)
+  assert.match(invitation.text, /action=activate#invite=new%2Bagency%40example.test/)
+  await assert.rejects(
+    act('members', 'create', { name: 'Second adviser', email: id, roleId: 'agent' }, null, manager),
+    /already has a workspace account/,
+  )
+  assert.equal((await db.find('messages', 'destination', id)).length, 1)
+})
+
+test('revised workflow supports adverse decisions and keeps payment independent at every stage', async () => {
+  const { act, db, student, createApplication } = fixture()
+  const id = await createApplication(student)
+  const original = await db.get('cases', id)
+  const date = '2026-12-15'
+  const { journeyStages, finalStages } = await import('../functions/lib/applicationWorkflow.js')
+  for (const stage of journeyStages) {
+    const closed = finalStages.includes(stage) ? date : null
+    db.put('cases', { ...original, stage, closed, applicationWorkflow: true })
+    await act(
+      'cases',
+      'payment',
+      {
+        amount: 1000,
+        date,
+        currency: 'GBP',
+        reference: 'receipt',
+        verification: 'Verified',
+        file,
+      },
+      id,
+    )
+    const paid = await db.get('cases', id)
+    assert.equal(paid.stage, stage)
+    assert.equal(paid.closed, closed)
+    assert.equal(paid.paymentStatus, 'Paid 50% or Above')
+  }
+  for (const [stage, op, target] of [
+    ['Application Assigned for Assessment', 'reject', 'Rejected'],
+    ['Waiting for Conditional Offer Letter', 'dropout', 'Dropout'],
+    ['Waiting for Conditional Offer Letter', 'reject', 'Rejected'],
+    ['Waiting for UCO', 'ucoRejected', 'Rejected by University'],
+    ['CAS Issued', 'casWithdrawn', 'CAS Withdrawn'],
+    ['UKVI Interview', 'outcome', 'Visa Refusal'],
+  ]) {
+    db.put('cases', { ...original, stage, applicationWorkflow: true })
+    await act('cases', op, { reason: 'Decision received', date, result: target }, id)
+    const app = await db.get('cases', id)
+    assert.equal(app.stage, target)
+    assert.ok(app.closed)
+  }
 })

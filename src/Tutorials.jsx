@@ -10,6 +10,7 @@ export function visibleTutorials(actor, groups) {
   const modules = new Set(groups.flatMap(([, items]) => items.map(([id]) => id)))
   return catalogue.filter(
     (lesson) =>
+      !['journey-tour', 'enquiry', 'applications'].includes(lesson.id) &&
       modules.has(lesson.module) &&
       lesson.grants.every((grant) => actor.grants.includes(grant)) &&
       (!lesson.hr || hrCan(actor, lesson.hr)) &&

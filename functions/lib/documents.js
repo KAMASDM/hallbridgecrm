@@ -1,3 +1,4 @@
+import { pciResults, enrolmentStatuses } from './applicationWorkflow.js'
 import { checks } from './postApplication.js'
 // Stored document names are stable keys shared by the portal and the callable API.
 const core = [
@@ -27,6 +28,8 @@ export const programmeEvidence = [
 ]
 export const admissionsDocuments = [
   ...core,
+  'Mark sheet/Transcript',
+  'UG verification supporting document',
   'UG transcript',
   'UG degree certificate',
   ...Object.values(admissionsCircumstances).flat(),
@@ -83,7 +86,59 @@ export function requiredDocs(course, circumstances = []) {
 export const visaRequired = (choices) => [
   ...new Set(choices.flatMap((k) => visaCircumstances[k] || [])),
 ]
-export function documentFields(fields, record) {
+export function documentFields(fields, record, op) {
+  if (record.studentIntake && op) {
+    if (op !== 'upload')
+      fields = fields.map((f) => (f.type === 'file' ? { ...f, required: false } : f))
+    if (op === 'formalBooking')
+      fields = [
+        ...fields.map((f) =>
+          f.key === 'feedback' ? { ...f, label: 'Delhi mock feedback', mockRound: undefined } : f,
+        ),
+        {
+          key: 'mockResult',
+          label: 'Mock interview outcome',
+          type: 'select',
+          options: ['Passed'],
+          required: true,
+        },
+      ]
+    if (op === 'unconditional')
+      fields = [
+        ...fields,
+        {
+          key: 'clearance',
+          label: 'Offer conditions and supporting documents',
+          type: 'select',
+          options: ['University conditions satisfied'],
+          required: true,
+        },
+      ]
+  }
+
+  if (record.applicationWorkflow) {
+    const results =
+      op === 'pci'
+        ? record.stage === 'PCI resit'
+          ? [pciResults[1], pciResults[3]]
+          : [pciResults[0], pciResults[2]]
+        : op === 'outcome'
+          ? ['Visa Issued', 'Visa Refusal']
+          : op === 'enrol'
+            ? enrolmentStatuses
+            : null
+    if (results) fields = fields.map((f) => (f.key === 'result' ? { ...f, options: results } : f))
+    if (op === 'formalBooking')
+      fields = fields.map((f) =>
+        f.key === 'feedback'
+          ? {
+              ...f,
+              label: record.stage + ' feedback',
+              mockRound: record.stage === 'Mock PCI 2' ? 2 : undefined,
+            }
+          : f,
+      )
+  }
   const legacy = [...(record.required || []), ...Object.keys(record.docs || {})].includes(
     'Other evidence',
   )

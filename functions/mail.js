@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import { verificationLimited } from './lib/verification.js'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
@@ -64,11 +65,26 @@ export const sendMemberVerification = onCall(
       tx.set(limit, { times: [...times, now] })
       return { name: member.name, workspace }
     })
-    const smtp = transport()
+    let link
     try {
-      const link = await getAuth().generateEmailVerificationLink(user.email, {
+      link = await getAuth().generateEmailVerificationLink(user.email, {
         url: 'https://hallbridgecrm.web.app/?workspace=live',
       })
+    } catch (error) {
+      const limited = verificationLimited(error)
+      console.warn('Verification link generation failed', { code: error.code, limited })
+      if (limited)
+        throw new HttpsError(
+          'resource-exhausted',
+          'Firebase temporarily limited verification links. No email was sent for this request. You can use an earlier verification email or return later and select Resend verification email.',
+        )
+      throw new HttpsError(
+        'unavailable',
+        'A verification link could not be created. Please try again later.',
+      )
+    }
+    const smtp = transport()
+    try {
       const message = renderVerificationEmail(profile.name, profile.workspace, link)
       await smtp.sendMail({
         ...message,

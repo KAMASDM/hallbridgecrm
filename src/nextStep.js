@@ -1,4 +1,5 @@
-import { paidPence, financeEvidenceMet } from '../functions/lib/postApplication.js'
+import { received, workflowDestination } from '../functions/lib/applicationWorkflow.js'
+import { paidPence, financeEvidenceMet, currentJobs } from '../functions/lib/postApplication.js'
 import { actions } from '../functions/lib/catalog.js'
 
 // Ordered milestones are shared by the dashboard and the action drawer.
@@ -74,13 +75,45 @@ export function milestone(stage) {
   return { op, text, number: index + 1 }
 }
 export function nextStep(r) {
+  if (
+    r.studentIntake &&
+    ['Draft', 'Application Received'].includes(r.stage) &&
+    (!r.courseId || ['name', 'country', 'email', 'passportNumber'].some((k) => !r[k]))
+  )
+    return {
+      op: 'studentDetails',
+      text: 'Complete the student details and select one course before submission.',
+    }
+  if (
+    r.stage === received &&
+    r.required?.some(
+      (k) => !['Uploaded', 'Accepted', 'Not applicable'].includes(r.docs?.[k]?.status),
+    )
+  )
+    return {
+      op: 'documents',
+      text: 'Complete the required document checklist before submitting for assessment.',
+    }
+  if (r.applicationWorkflow || r.stage === received) {
+    const job = currentJobs(r)[0]
+    return job
+      ? { op: job[4], text: job[0] }
+      : { op: null, text: 'Review the recorded outcome in History.' }
+  }
+  if (r.studentIntake && !['Draft', 'Application Received'].includes(r.stage)) {
+    const job = currentJobs(r)[0]
+    if (job) return { op: job[4], text: job[0] }
+    if (r.closed) return { op: null, text: 'Review the recorded outcome in History.' }
+  }
   const step = milestone(r.stage)
   const files = r.docs || {}
   const pending = (r.required || []).filter(
     (k) =>
-      !['Accepted', 'Not applicable', ...(r.stage === 'Draft' ? ['Uploaded'] : [])].includes(
-        files[k]?.status,
-      ),
+      ![
+        'Accepted',
+        'Not applicable',
+        ...(['Draft', 'Application Received'].includes(r.stage) ? ['Uploaded'] : []),
+      ].includes(files[k]?.status),
   )
   const replacements = Object.keys(files).filter(
     (k) => files[k]?.status === 'Replacement requested',
@@ -96,7 +129,7 @@ export function nextStep(r) {
       ...step,
       op: 'documents',
       text:
-        (r.stage === 'Draft' ? 'Supply' : 'Review') +
+        (['Draft', 'Application Received'].includes(r.stage) ? 'Supply' : 'Review') +
         ' the remaining evidence: ' +
         pending.join(', '),
     }
@@ -158,6 +191,25 @@ export function nextStep(r) {
   return step
 }
 export function afterAction(op, record, values) {
+  if (record.applicationWorkflow || record.stage === received) {
+    const next = workflowDestination(op, values, actions[op]?.to, record.stage)
+    return next && next !== record.stage
+      ? 'Application moves to ' + next + '.'
+      : 'Update saved in application history.'
+  }
+  if (record.studentIntake) {
+    if (op === 'pci')
+      return values.result === 'Passed'
+        ? 'Next: issue the unconditional offer.'
+        : values.result === 'Failed'
+          ? record.pciAttempts
+            ? 'Both pre-CAS attempts are complete.'
+            : 'One online pre-CAS attempt remains.'
+          : 'Await the online interview outcome.'
+    if (op === 'unconditional') return 'Next: record the fee deposit.'
+    if (op === 'confirmFunds') return 'Next: record the university CAS letter.'
+    if (op === 'universityOffer') return 'Next: book the first Delhi mock interview.'
+  }
   let stage = actions[op]?.to || record.stage
   if (op === 'pci')
     stage =

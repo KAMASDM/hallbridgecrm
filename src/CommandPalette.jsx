@@ -5,7 +5,7 @@ import { useCRM, Avatar, Badge } from './ui'
 
 // Finds records, opens workspaces and starts new work from the keyboard or by touch.
 export function CommandPalette({ groups, creates, execute }) {
-  const { data, open, nav } = useCRM()
+  const { data, actor, open, nav } = useCRM()
   const [q, setQ] = useState(''),
     [at, setAt] = useState(0)
   const list = useRef(null)
@@ -29,7 +29,14 @@ export function CommandPalette({ groups, creates, execute }) {
         run: () => nav(key),
       }))
     if (!text) return [...actions, ...pages]
+    const destinations = new Set(groups.flatMap(([, links]) => links.map(([id]) => id)))
     const records = Object.entries(data)
+      .filter(
+        ([type]) =>
+          type !== 'leads' &&
+          (actor.org === 'hallbridge' ||
+            destinations.has(['members', 'roles'].includes(type) ? 'access' : type)),
+      )
       .flatMap(([t, rows]) =>
         rows
           .filter((r) => [r.id, r.name, r.course, r.subject, r.email].some(has))
@@ -45,7 +52,7 @@ export function CommandPalette({ groups, creates, execute }) {
       )
       .slice(0, 30)
     return [...records, ...pages, ...actions]
-  }, [q, data, groups, creates])
+  }, [q, data, actor.org, groups, creates])
   const index = Math.min(at, Math.max(0, items.length - 1))
   useEffect(() => {
     list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })

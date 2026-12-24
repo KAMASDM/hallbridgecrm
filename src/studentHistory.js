@@ -30,7 +30,13 @@ export function studentHistory(applications, data) {
   }
   for (const row of data.audit) {
     const application = refs.get(row.reference)
-    if (application) add(application, row.name, row.created, { actor: row.actor })
+    if (application)
+      add(application, row.name, row.created, {
+        actor: row.actor,
+        ...(row.name === 'Application route transferred'
+          ? { reason: row.reason, file: row.file, auditId: row.id }
+          : {}),
+      })
   }
   return events.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
 }

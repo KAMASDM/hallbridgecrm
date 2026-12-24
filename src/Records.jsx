@@ -1,3 +1,19 @@
+import {
+  studentFields,
+  ugEvidence,
+  uidField,
+  uidCourseIds,
+  universityIds,
+} from '../functions/lib/student.js'
+import {
+  applicationColumns,
+  applicationExportColumns,
+  enquiryColumns,
+  admissionsRows,
+  exportWorkbook,
+} from './admissionsTable'
+import { interviewStages } from '../functions/lib/postApplication'
+import { isPartnerNotice } from '../functions/lib/noticeActivity.js'
 import DocumentIntake from './DocumentIntake'
 import { ApplicationPath, InterviewHandoff, StageMap } from './ApplicationPath'
 import { overrideFields } from '../functions/lib/overrides.js'
@@ -6,6 +22,7 @@ import {
   availableDecision,
   money,
   paidPence,
+  paidBand,
   financeEvidence,
   teamFor,
 } from '../functions/lib/postApplication.js'
@@ -28,7 +45,7 @@ import PayrollRun from './PayrollRun'
 import { saveLetter } from './letters'
 import { reviewFields, finalReviewFields, hrCan } from '../functions/lib/people.js'
 import { sendPasswordResetEmail } from 'firebase/auth'
-import { auth, demoMode, upload, run } from './service'
+import { auth, demoMode, upload, run, previewEmail } from './service'
 import {
   salaryFields,
   settlementFields,
@@ -36,7 +53,7 @@ import {
   retentionDate,
   isStalled,
 } from '../functions/lib/operations.js'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   CircleAlert,
@@ -104,11 +121,11 @@ const columns = {
   leads: ['name', 'interest', 'status', 'next', 'due'],
   tasks: ['name', 'owner', 'caseId', 'due', 'status'],
   agencies: ['name', 'city', 'contact', 'status'],
-  members: ['name', 'email', 'roleId', 'status'],
+  members: ['name', 'email', 'org', 'roleId', 'status'],
   roles: ['name', 'org', 'grants'],
   courses: ['name', 'university', 'campus', 'level', 'intake', 'status'],
   messages: ['subject', 'name', 'channel', 'status', 'created'],
-  audit: ['name', 'actor', 'reference', 'created'],
+  audit: ['name', 'actor', 'preview', 'org', 'reference', 'created'],
   employees: ['name', 'position', 'department', 'status'],
   attendance: ['employeeName', 'date', 'status'],
   payroll: ['employeeName', 'month', 'gross', 'net', 'status'],
@@ -119,9 +136,11 @@ const columns = {
   employeeDocs: ['name', 'employeeName', 'visibility', 'created'],
 }
 const heading = {
+  preview: 'Acting as agent',
   caseId: 'Application',
   due: 'Due',
   roleId: 'Role',
+  org: 'Workspace',
   employeeName: 'Employee',
   grants: 'Access',
   org: 'Workspace',
@@ -154,10 +173,11 @@ const descriptions = {
   roles: 'Define what each team member can see and do.',
 }
 const pageSize = 50
-export function RecordList({ type, initial = '' }) {
+export function RecordList({ type, initial = '', interviews = false }) {
   const { data, actor, allowed, create, open, form, command, compose, notify, listMemory } =
       useCRM(),
-    saved = listMemory.current[type] || {},
+    memoryKey = interviews ? 'interviews' : type,
+    saved = listMemory.current[memoryKey] || {},
     [courseImport, setCourseImport] = useState(false),
     [board, setBoard] = useState(saved.board || false),
     [query, Q] = useState(saved.query || ''),
@@ -169,10 +189,20 @@ export function RecordList({ type, initial = '' }) {
     [template, K] = useState('acknowledgement'),
     [payRun, PR] = useState(false)
   useEffect(() => {
-    listMemory.current[type] = { board, query, filter, facets, limit }
+    listMemory.current[memoryKey] = { board, query, filter, facets, limit }
   }, [type, board, query, filter, facets, limit])
+  const [sort, setSort] = useState(''),
+    [descending, reverse] = useState(false),
+    [selected, select] = useState([])
+  const admissions = ['cases', 'tasks', 'leads'].includes(type)
+  const headers = type === 'leads' ? enquiryColumns : applicationColumns
   const now = today(),
     special = {
+      'Agent view': (r) => type === 'audit' && !!r.preview,
+      Direct: (r) => r.route === 'Direct',
+      Agent: (r) => r.route === 'Agency',
+      Pending: (r) => r.status !== 'Done',
+      Completed: (r) => r.status === 'Done',
       Stalled: (r) => isStalled(r),
       Offered: (r) => hasOffer(r),
       Unassigned: (r) => !r.owner && r.status !== 'Done',
@@ -191,12 +221,18 @@ export function RecordList({ type, initial = '' }) {
           template === 'invitation' ? '' : 'HB-XXXXX',
           template === 'invitation' ? 'Workspace: Example agency\nRole: Agency adviser' : '',
         ))
-  const raw = data[type] || [],
+  const source = interviews
+    ? data.cases.filter((a) => interviewStages.includes(a.stage))
+    : data[type] || []
+  const raw = admissions ? admissionsRows(type, source, data) : source,
     rows = raw
       .filter((r) => {
         const search = [
           r.id,
           r.name,
+          r.actor,
+          r.preview,
+          r.agentName,
           r.employeeName,
           r.email,
           r.course,
@@ -206,6 +242,19 @@ export function RecordList({ type, initial = '' }) {
           r.reference,
           r.owner,
           r.city,
+          r.studentId,
+          r.passportNumber,
+          ...(type === 'cases' ? universityIds(r).map((entry) => entry.uid) : []),
+          r.channel,
+          r.campus,
+          r.intake,
+          r.interest,
+          r.taskName,
+          r.ownerName,
+          r.next,
+          r.status,
+          r.country,
+          r.due,
         ]
           .filter(Boolean)
           .join(' ')
@@ -221,10 +270,13 @@ export function RecordList({ type, initial = '' }) {
         )
       })
       .sort((a, b) =>
-        type === 'tasks'
-          ? (a.status === 'Done') - (b.status === 'Done') ||
-            String(a.due || '9').localeCompare(String(b.due || '9'))
-          : (b.updated || b.created).localeCompare(a.updated || a.created),
+        sort
+          ? (descending ? -1 : 1) *
+            String(a[sort] || '').localeCompare(String(b[sort] || ''), undefined, { numeric: true })
+          : type === 'tasks'
+            ? (a.status === 'Done') - (b.status === 'Done') ||
+              String(a.due || '9').localeCompare(String(b.due || '9'))
+            : (b.updated || b.created).localeCompare(a.updated || a.created),
       )
   const canCreate =
     allowed(
@@ -246,22 +298,26 @@ export function RecordList({ type, initial = '' }) {
     (['appraisals', 'bonuses', 'warnings'].includes(type) &&
       data.employees.some((e) => e.manager === actor.email))
   const opts = [...new Set(raw.map((r) => r.stage || r.status).filter(Boolean))]
-  if (type === 'cases') opts.push('Unassigned', 'Offered', 'Stalled')
-  if (type === 'tasks') opts.push('My work', 'Overdue', 'Due today', 'Unassigned')
+  if (type === 'cases') opts.push('Direct', 'Agent', 'Unassigned', 'Offered', 'Stalled')
+  if (type === 'tasks')
+    opts.push('Pending', 'Completed', 'My work', 'Overdue', 'Due today', 'Unassigned')
   const views =
     type === 'cases'
-      ? ['Unassigned', 'Stalled', 'Offered']
+      ? ['Direct', 'Agent', 'Unassigned', 'Stalled', 'Offered']
       : type === 'tasks'
         ? ['My work', 'Overdue', 'Due today', 'Unassigned']
         : type === 'leads'
           ? ['New', 'Ready to apply', 'Applied']
-          : []
+          : type === 'audit'
+            ? ['Agent view']
+            : []
   const tally = (view) =>
     raw.filter((r) => (special[view] ? special[view](r) : r.status === view)).length
   const facetKeys =
     {
-      cases: ['intake', 'campus', 'route', 'owner'],
-      tasks: ['owner', 'due'],
+      cases: ['course', 'intake', 'campus', 'route', 'channel', 'owner'],
+      tasks: ['owner', 'due', 'campus', 'intake', 'channel', 'course'],
+      leads: ['campus', 'intake', 'owner', 'interest'],
       attendance: ['employeeName', 'date'],
       payroll: ['month', 'employeeName'],
     }[type] || []
@@ -306,6 +362,13 @@ export function RecordList({ type, initial = '' }) {
       data.members.find((m) => m.id === v)?.name || v
     ) : k === 'roleId' ? (
       baseRoles.find((x) => x[0] === v)?.[1] || data.roles.find((r) => r.id === v)?.name || v
+    ) : type === 'audit' && k === 'created' ? (
+      new Date(v).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' })
+    ) : type === 'audit' && k === 'actor' && r.preview ? (
+      <>
+        {v}
+        <small>{r.email}</small>
+      </>
     ) : ['created', 'updated', 'date', 'nextRun'].includes(k) ? (
       date(v)
     ) : (
@@ -323,11 +386,18 @@ export function RecordList({ type, initial = '' }) {
                 : 'Workspace'}
           </div>
           <h1>
-            {titles[type]}
+            {interviews
+              ? 'Pre-CAS Interview'
+              : type === 'agencies' && actor.org !== internal
+                ? 'My agency'
+                : titles[type]}
             <span>.</span>
           </h1>
           <p>
-            {descriptions[type] || 'Manage ' + titles[type].toLowerCase() + ' in your workspace.'}
+            {type === 'agencies' && actor.org !== internal
+              ? 'View your agency profile and manage its team.'
+              : descriptions[type] ||
+                'Manage ' + titles[type].toLowerCase() + ' in your workspace.'}
           </p>
         </div>
         <div className="headact">
@@ -427,7 +497,7 @@ export function RecordList({ type, initial = '' }) {
           <ol>
             <li>
               {actor.org === internal
-                ? 'Select Invite member, then choose Hallbridge or an active partner agency. For a new agency, invite its first Agency administrator here.'
+                ? 'From Partner agencies, open the agency and approve and invite its administrator. For additional colleagues, choose Invite agency member on the agency record. You can also choose a workspace here.'
                 : 'Select Invite member. Your agency is selected automatically.'}
             </li>
             <li>
@@ -501,6 +571,88 @@ export function RecordList({ type, initial = '' }) {
                 onChange={(e) => Q(e.target.value)}
               />
             </label>
+            {admissions && (
+              <>
+                <select
+                  aria-label="Sort records"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value)}
+                >
+                  <option value="">Default order</option>
+                  {Object.entries(headers).map(([key, label]) => (
+                    <option key={key} value={key === 'owner' ? 'ownerName' : key}>
+                      Sort by {label}
+                    </option>
+                  ))}
+                </select>
+                {sort && (
+                  <button onClick={() => reverse(!descending)}>
+                    {descending ? 'Descending' : 'Ascending'}
+                  </button>
+                )}
+                {allowed('export') && (
+                  <button
+                    className="secondary"
+                    onClick={async () => {
+                      try {
+                        if (previewEmail) await run({ type, op: 'exportTable' })
+                        exportWorkbook(
+                          interviews ? 'Pre-CAS interviews' : titles[type],
+                          type === 'cases' ? applicationExportColumns : headers,
+                          rows,
+                        )
+                      } catch (e) {
+                        notify(e)
+                      }
+                    }}
+                  >
+                    Export Excel
+                  </button>
+                )}
+                {['tasks', 'cases'].includes(type) &&
+                  actor.org === internal &&
+                  allowed('assign') && (
+                    <button
+                      className="secondary"
+                      disabled={!rows.some((r) => selected.includes(r.id))}
+                      onClick={() => {
+                        const chosen = rows.filter((r) => selected.includes(r.id))
+                        if (type === 'tasks' && new Set(chosen.map((t) => t.org)).size > 1)
+                          return notify(
+                            new Error(
+                              'Select tasks from one workspace to assign them to the same person.',
+                            ),
+                          )
+                        const records = chosen.map(({ id, updated }) => ({ id, version: updated }))
+                        form({
+                          title: 'Assign ' + records.length + ' selected records',
+                          fields:
+                            type === 'cases'
+                              ? actions.assign.fields
+                              : [
+                                  sel(
+                                    'owner',
+                                    'Assigned to',
+                                    data.members
+                                      .filter(
+                                        (m) => m.org === chosen[0].org && m.status === 'Active',
+                                      )
+                                      .map((m) => [m.email, m.name]),
+                                  ),
+                                  f('due', 'Due date', 'date'),
+                                ],
+                          save: async (assignment) => {
+                            await command(type, 'bulkAssign', { records, assignment })
+                            select([])
+                          },
+                        })
+                      }}
+                    >
+                      Assign selected
+                    </button>
+                  )}
+              </>
+            )}
             {opts.length > 0 && (
               <select
                 aria-label="Filter records"
@@ -581,11 +733,23 @@ export function RecordList({ type, initial = '' }) {
               </button>
             </div>
           )}
-          {type === 'cases' ? (
-            board ? (
+          {admissions ? (
+            type === 'cases' && board ? (
               <JourneyBoard rows={rows} />
             ) : (
-              <CaseTable rows={shown} />
+              <CaseTable
+                rows={shown}
+                type={type}
+                prepared
+                selected={
+                  ['cases', 'tasks'].includes(type) && actor.org === internal && allowed('assign')
+                    ? selected
+                    : null
+                }
+                toggle={(id) =>
+                  select((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
+                }
+              />
             )
           ) : (
             <div className="tablewrap">
@@ -726,7 +890,18 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
   const { data, actor, allowed, form, command, compose, notify, open, refresh, create } = useCRM(),
     [tab, T] = useState(initialTab)
   const r = data[type]?.find((x) => x.id === id)
+  const openedNotice = useRef('')
+  const noticeId = type === 'messages' && isPartnerNotice(r) ? id : ''
+  useEffect(() => {
+    if (!noticeId || openedNotice.current === noticeId) return
+    openedNotice.current = noticeId
+    run({ type: 'messages', op: 'noticeOpened', id: noticeId }).then(refresh).catch(notify)
+  }, [noticeId, refresh, notify])
   if (!r) return null
+  const agencyTeam =
+    type === 'agencies' && allowed('access') ? data.members.filter((m) => m.org === r.id) : []
+  const contactAccount =
+    type === 'agencies' && allowed('access') ? data.members.find((m) => m.email === r.email) : null
   const act = (op, fields = [], label = human(op), initial = {}, submit) =>
     form({
       title: label,
@@ -792,6 +967,47 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
     }
     choices.push({ label, fn, op })
   }
+  if (chatAdmin(actor) && type === 'cases' && !r.disposed) {
+    add('Transfer application', () =>
+      act(
+        'transfer',
+        [
+          sel(
+            'target',
+            'Assign application to',
+            [
+              [internal, 'Direct'],
+              ...data.agencies
+                .filter((g) => g.status === 'Active')
+                .flatMap((g) => [
+                  [g.id, g.name],
+                  ...data.members
+                    .filter(
+                      (m) => m.status === 'Active' && m.org === g.id && m.email !== r.agentEmail,
+                    )
+                    .map((m) => ['member:' + m.email, m.name + ' · ' + g.name]),
+                ]),
+            ].filter(([id]) => id !== r.org),
+          ),
+          f('reason', 'Reason', 'textarea'),
+          f('file', 'Supporting evidence', 'file'),
+        ],
+        'Transfer application',
+      ),
+    )
+  }
+  if (chatAdmin(actor) && ['members', 'agencies'].includes(type)) {
+    const agents = data.members.filter(
+      (m) => m.org !== internal && (type === 'members' ? m.id === r.id : m.org === r.id),
+    )
+    for (const agent of agents)
+      add('View as Agent · ' + agent.name, () => {
+        const url = new URL(location.href)
+        url.searchParams.set('preview', agent.email)
+        url.hash = 'home'
+        location.assign(url)
+      })
+  }
   if (actor.superAdmin && !r.disposed && ['cases', 'leads'].includes(type)) {
     const label = type === 'cases' ? 'Override application stage' : 'Override enquiry status'
     add(
@@ -840,7 +1056,12 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
         },
       }),
     )
-  if (type === 'cases' && r.stage === 'Draft' && allowed('intake'))
+  if (
+    type === 'cases' &&
+    !r.studentIntake &&
+    ['Draft', 'Application Received'].includes(r.stage) &&
+    allowed('intake')
+  )
     add(
       'Edit draft',
       () =>
@@ -896,7 +1117,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
           act(
             op,
             transitionFields(
-              documentFields(fields, r),
+              documentFields(fields, r, op),
               actor.org === internal && op !== 'note' && !!a.from,
               allowed('assign'),
             ),
@@ -946,7 +1167,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
     )
   const applicationLead =
     type === 'leads' ? r : type === 'cases' ? data.leads.find((l) => l.id === r.leadId) : null
-  if (allowed('intake') && appliedEnquiry(applicationLead) && !r.disposed)
+  if (type === 'leads' && allowed('intake') && appliedEnquiry(applicationLead) && !r.disposed)
     add(
       applicationLead.caseId ? 'Add university application' : 'Start application',
       () => create('cases', applicationLead.id),
@@ -960,7 +1181,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
     allowed('agencies') &&
     allowed('access') &&
     ['In review', 'Active'].includes(r.status) &&
-    !data.members.some((m) => m.email === r.email)
+    !contactAccount
   ) {
     const label =
       r.status === 'Active' ? 'Invite agency administrator' : 'Approve and invite administrator'
@@ -1013,6 +1234,17 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
     )
   if (type === 'offerTemplates' && allowed('catalogue'))
     add('Edit template', () => act('edit', forms.offerTemplates, 'Edit offer template', r))
+  if (type === 'employees' && hrCan(actor, type))
+    add('Edit staff profile', () =>
+      act(
+        'staffProfile',
+        forms.employees.filter((f) =>
+          ['department', 'country', 'team', 'location'].includes(f.key),
+        ),
+        'Edit staff profile',
+        r,
+      ),
+    )
   if (type === 'employees' && hrCan(actor, type))
     add('Revise salary', () => act('salary', salaryFields, 'Salary revision'))
   if (
@@ -1086,10 +1318,10 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
       app &&
       action &&
       allowed(action.right) &&
-      action.from?.includes(app.stage) &&
+      (!action.from || action.from.includes(app.stage)) &&
       availableDecision(app, r.operation)
     ) {
-      const fields = documentFields(action.fields, app),
+      const fields = documentFields(action.fields, app, r.operation),
         control = data.controls.find((c) => c.operation === r.operation)
       if (control?.evidence === 'Required' && !fields.some((x) => x.key === 'file'))
         fields.push(f('file', 'Supporting evidence', 'file'))
@@ -1136,7 +1368,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
   )
     add('Archive notice', () => act('archiveNotice', [], 'Archive notice'))
   if (type === 'messages' && actor.org !== internal && r.shared) {
-    if (!(r.readBy || []).includes(actor.email))
+    if (!isPartnerNotice(r) && !(r.readBy || []).includes(actor.email))
       add('Mark as read', () => act('read', [], 'Mark as read'))
     add('Reply to Hallbridge', () =>
       act('reply', [f('text', 'Reply', 'textarea')], 'Reply to Hallbridge'),
@@ -1235,6 +1467,8 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
     type === 'cases'
       ? [
           'Overview',
+          'Student details',
+          'UG verification',
           'Stages',
           ...(choices.length ? ['Actions'] : []),
           'Documents',
@@ -1332,6 +1566,120 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
         )}
         <div className={isStudent && tab === 'Overview' ? 'recordsplit' : undefined}>
           <div className="recordmain">
+            {isStudent && tab === 'Student details' && (
+              <section className="panel">
+                <h3>Student details</h3>
+                {!r.disposed &&
+                  allowed('intake') &&
+                  btn('Edit student details', () =>
+                    act('studentDetails', studentFields, 'Edit student details', r),
+                  )}
+                <dl className="details">
+                  {studentFields.map((f) => (
+                    <div key={f.key}>
+                      <dt>{f.label}</dt>
+                      <dd>{r[f.key] || '—'}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <h3>University IDs (UIDs)</h3>
+                {!r.disposed &&
+                  allowed('intake') &&
+                  btn('Add UID', () => {
+                    const options = uidCourseIds(r).map((id) => {
+                      const course =
+                        id === r.courseId
+                          ? { ...r, name: r.course }
+                          : data.courses.find((c) => c.id === id)
+                      return [
+                        id,
+                        [course?.name, course?.university, course?.campus, course?.intake]
+                          .filter(Boolean)
+                          .join(' · ') || id,
+                      ]
+                    })
+                    act(
+                      'addUniversityUid',
+                      [
+                        uidField,
+                        ...(options.length
+                          ? [sel('courseId', 'Course for this UID', options)]
+                          : []),
+                      ],
+                      'Add university UID',
+                      { courseId: r.courseId || '' },
+                      'Save UID',
+                    )
+                  })}
+                {universityIds(r).length ? (
+                  <div className="tablewrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>UID</th>
+                          <th>Course</th>
+                          <th>Recorded</th>
+                          <th>Added by</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {universityIds(r)
+                          .slice()
+                          .reverse()
+                          .map((e) => (
+                            <tr key={e.uid}>
+                              <td>{e.uid}</td>
+                              <td>{e.course || e.courseId || 'Course not recorded'}</td>
+                              <td>
+                                {e.at ? new Date(e.at).toLocaleString() : 'Previously recorded'}
+                              </td>
+                              <td>{e.actor || e.actorEmail || '—'}</td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p>No university UIDs recorded.</p>
+                )}
+                <h3>Selected course</h3>
+                <p>
+                  {[r.university, r.course, r.campus, r.intake].filter(Boolean).join(' · ') ||
+                    'No course selected'}
+                </p>
+                {!r.disposed &&
+                  !r.closed &&
+                  allowed('intake') &&
+                  btn(r.courseId ? 'Change course' : 'Select course', () =>
+                    act(
+                      'changeCourse',
+                      [f('courseId', 'New course and intake', 'course')],
+                      'Change course',
+                    ),
+                  )}
+              </section>
+            )}
+            {isStudent && tab === 'UG verification' && (
+              <section className="panel">
+                <h3>UG verification</h3>
+                <p>Optional supporting documents for undergraduate verification.</p>
+                {(r.docs?.[ugEvidence]?.versions || []).map((v, i) => (
+                  <div key={i}>
+                    {v.file ? btn(v.file.name, () => dl(v.file)) : 'Restricted document'} ·{' '}
+                    {date(v.at)}
+                  </div>
+                ))}
+                {!r.disposed &&
+                  allowed('upload') &&
+                  btn('Upload supporting document', () =>
+                    form({
+                      title: 'UG verification document',
+                      fields: [f('file', 'Supporting document', 'file')],
+                      save: (d) => command('cases', 'upload', { ...d, document: ugEvidence }, r),
+                    }),
+                  )}
+              </section>
+            )}
             {tab === 'Overview' && (
               <>
                 {type === 'cases' ? (
@@ -1348,14 +1696,16 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                           </small>
                           <p>{suggested.text}</p>
                           {!!suggested.op &&
-                            suggested.op !== 'documents' &&
+                            !['documents', 'studentDetails'].includes(suggested.op) &&
                             !operations.has(suggested.op) && (
                               <small>
                                 Next action belongs to a colleague with the relevant permission.
                               </small>
                             )}
                         </div>
-                        {suggested.op === 'documents' ? (
+                        {suggested.op === 'studentDetails' ? (
+                          btn('Open student details', () => T('Student details'))
+                        ) : suggested.op === 'documents' ? (
                           <button className="primary" onClick={() => T('Documents')}>
                             Open checklist
                           </button>
@@ -1368,6 +1718,26 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                         ) : null}
                       </section>
                     )}
+                    <dl className="details">
+                      <div>
+                        <dt>University Student ID</dt>
+                        <dd>{r.universityStudentId || 'Awaiting ID'}</dd>
+                      </div>
+                      <div>
+                        <dt>Verified paid amount</dt>
+                        <dd>{money(paidPence(r))}</dd>
+                      </div>
+                      <div>
+                        <dt>Payment status</dt>
+                        <dd>{r.paymentStatus || paidBand(r) || 'Unrecorded'}</dd>
+                      </div>
+                      {r.pciResult && (
+                        <div>
+                          <dt>Formal PCI result</dt>
+                          <dd>{r.pciResult}</dd>
+                        </div>
+                      )}
+                    </dl>
                     {(r.outstandingInfo || []).map((request, i) => (
                       <p className="notice warn" key={i}>
                         <CircleAlert size={16} />
@@ -1420,6 +1790,12 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                             </>
                           )}
                         </p>
+                        {r.fundsConfirmed && (
+                          <p>
+                            University finance confirmation · {r.fundsConfirmed.reference} ·{' '}
+                            {date(r.fundsConfirmed.date)}
+                          </p>
+                        )}
                         {r.financeStatus && <p>Financial and TB review · {r.financeStatus}</p>}
                         {r.tuitionPence > 0 && (
                           <div className="formmeter" aria-hidden="true">
@@ -1463,6 +1839,10 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                         r={{
                           route: r.route,
                           agency: data.agencies.find((g) => g.id === r.org)?.name || 'Direct',
+                          agent:
+                            r.agentEmail &&
+                            (data.members.find((m) => m.email === r.agentEmail)?.name ||
+                              r.agentEmail),
                           source: r.source || r.route,
                           originalCounsellor: r.counsellor || '',
                           submitted: r.submitted ? date(r.submitted) : 'Draft',
@@ -1497,6 +1877,47 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                       <span key={p}>{rights[p]}</span>
                     ))}
                   </div>
+                )}
+                {type === 'agencies' && allowed('access') && (
+                  <section className="panel">
+                    <h3>Agency team</h3>
+                    {agencyTeam.map((m) => (
+                      <button className="listline" key={m.id} onClick={() => open('members', m.id)}>
+                        <span>
+                          {m.name}
+                          <small>
+                            {m.email} ·{' '}
+                            {data.roles.find(
+                              (role) =>
+                                role.org === r.id &&
+                                (role.id === m.roleId || role.preset === m.roleId),
+                            )?.name || m.roleId}
+                          </small>
+                        </span>
+                        <Badge value={m.status} />
+                      </button>
+                    ))}
+                    {!agencyTeam.length && <p>No team members yet.</p>}
+                    {contactAccount && contactAccount.org !== r.id && (
+                      <p>
+                        The named contact’s email already belongs to another workspace. Use a
+                        different work email for this agency’s administrator.
+                      </p>
+                    )}
+                    {contactAccount?.org === r.id && contactAccount.roleId === 'agent' && (
+                      <p>
+                        The named contact is an agency adviser. To let them invite colleagues, open
+                        their member record and choose Change role.
+                      </p>
+                    )}
+                    {r.status === 'Active' ? (
+                      <button className="secondary" onClick={() => create('members', '', r)}>
+                        Invite agency member
+                      </button>
+                    ) : (
+                      <p>Approve the agency before inviting people.</p>
+                    )}
+                  </section>
                 )}
                 {type === 'leads' &&
                   data.cases
@@ -1604,7 +2025,10 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                 </details>
                 {[
                   ['Admission requirements', r.required],
-                  ['Visa requirements', r.visaRequired || []],
+                  [
+                    r.studentIntake ? 'Visa supporting documents' : 'Visa requirements',
+                    r.visaRequired || [],
+                  ],
                   ['Final qualifications for CAS', r.casRequired || []],
                   [
                     'Offer conditions and pre-CAS evidence',
@@ -1643,7 +2067,8 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                     ),
                   ],
                 ].map(([title, items], i) =>
-                  items.length || (i === 1 && r.stage !== 'Draft') ? (
+                  items.length ||
+                  (i === 1 && !['Draft', 'Application Received'].includes(r.stage)) ? (
                     <details key={title} open={i < 2}>
                       <summary>
                         {title} ({items.length})
@@ -1672,7 +2097,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                                 ? 'Required for admission'
                                 : r.casRequired?.includes(k)
                                   ? 'Required for CAS'
-                                  : r.visaRequired?.includes(k)
+                                  : !r.studentIntake && r.visaRequired?.includes(k)
                                     ? 'Required for visa'
                                     : 'Supporting evidence'}
                               {r.docs[k]?.reason ? ' · ' + r.docs[k].reason : ''}
@@ -1800,7 +2225,11 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                 <Timeline
                   items={studentHistory(applications, data)}
                   dl={(file, e) =>
-                    download('cases', e.application || id, file).catch((err) => notify(err))
+                    download(
+                      e.auditId ? 'audit' : 'cases',
+                      e.auditId || e.application || id,
+                      file,
+                    ).catch((err) => notify(err))
                   }
                 />
               </section>
@@ -1928,7 +2357,7 @@ function StudentFrame({ title, kicker, close, children, record: r }) {
       <header className="studenthero">
         <Avatar name={title} size={60} />
         <div>
-          <div className="eyebrow">Application {kicker}</div>
+          <div className="eyebrow">Student dashboard · {kicker}</div>
           <h1>{title}</h1>
           <p>
             <GraduationCap size={16} aria-hidden="true" />
@@ -1954,7 +2383,7 @@ function Timeline({ items, dl }) {
           <small>
             {date(e.at)} · {present('owner', e.actor || '', data.members)}
           </small>
-          <Values r={e} omit={['action', 'at', 'actor']} />
+          <Values r={e} omit={['action', 'at', 'actor', 'auditId']} />
           {e.file && dl && (
             <button className="link" onClick={() => dl(e.file, e)}>
               {e.file.name}

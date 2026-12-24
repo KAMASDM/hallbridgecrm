@@ -1,7 +1,8 @@
+import { destinations, journeyStages, stageActions } from '../functions/lib/applicationWorkflow.js'
 import { availableDecision } from '../functions/lib/postApplication.js'
 import { afterAction } from './nextStep'
 import React, { useState } from 'react'
-import { actions, stages, field } from '../functions/lib/catalog'
+import { actions, field } from '../functions/lib/catalog'
 import { documentFields } from '../functions/lib/documents'
 import { reviewBands, offerEstimate } from '../functions/lib/admissions'
 import { useCRM, date, Due } from './ui'
@@ -21,20 +22,26 @@ export function JourneyBoard({ rows }) {
   const { data, actor, allowed, form, command, open, notify } = useCRM()
   const [dragging, drag] = useState(null),
     [over, hover] = useState('')
-  const columns = [...new Set([...stages, ...rows.map((r) => r.stage)])]
+  const columns = [...new Set([...journeyStages, ...rows.map((r) => r.stage)])]
   function moves(r) {
-    return Object.entries(actions).filter(
-      ([op, a]) =>
-        !r.disposed &&
-        allowed(a.right) &&
-        availableDecision(r, op) &&
-        a.from?.includes(r.stage) &&
-        (a.to || ['pci', 'outcome', 'enrol', 'unconditional'].includes(op)),
-    )
+    return Object.entries(actions)
+      .map(([op, a]) => [
+        op,
+        r.applicationWorkflow && destinations[op] ? { ...a, to: destinations[op] } : a,
+      ])
+      .filter(
+        ([op, a]) =>
+          !r.disposed &&
+          allowed(a.right) &&
+          availableDecision(r, op) &&
+          (!r.applicationWorkflow || stageActions[r.stage]?.includes(op)) &&
+          a.from?.includes(r.stage) &&
+          (a.to || ['pci', 'outcome', 'enrol', 'unconditional'].includes(op)),
+      )
   }
   function move(r, op) {
     const action = actions[op]
-    const fields = documentFields(action.fields, r)
+    const fields = documentFields(action.fields, r, op)
     const control = data.controls.find((c) => c.operation === op)
     if (control?.evidence === 'Required' && !fields.some((f) => f.key === 'file'))
       fields.push(field('file', 'Supporting evidence', 'file'))
@@ -151,9 +158,16 @@ export function AdmissionEstimate({ record: r }) {
       </p>
       {course?.englishEntry && <p>English requirement · {course.englishEntry}</p>}
       <p>Entry review · {r.entryProfile || 'Awaiting employee review'}</p>
-      {['Draft', 'Submitted', 'Assessment', 'Awaiting documents', 'Ready for decision'].includes(
-        r.stage,
-      ) && (
+      {[
+        'Draft',
+        'Application Received',
+        'Application Assigned for Assessment',
+        'On Hold',
+        'Submitted',
+        'Assessment',
+        'Awaiting documents',
+        'Ready for decision',
+      ].includes(r.stage) && (
         <button
           className="secondary"
           onClick={() =>

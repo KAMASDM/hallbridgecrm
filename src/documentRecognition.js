@@ -1,6 +1,7 @@
 import { documentTypes } from '../functions/lib/documents.js'
 
 const aliases = {
+  'Mark sheet/Transcript': ['transcript', 'marksheet', 'mark sheet'],
   Passport: ['passport', 'p ind', 'passport no', 'passport number'],
   'Class 10 marksheet': [
     'class 10',

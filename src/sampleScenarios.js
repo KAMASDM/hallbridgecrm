@@ -1,3 +1,4 @@
+import { journeyStages, received, finalStages } from '../functions/lib/applicationWorkflow.js'
 import { actions, categories, internal, renderMessage } from '../functions/lib/catalog.js'
 import { casRequired, visaRequired } from '../functions/lib/documents.js'
 import { currentJobs, financeEvidence, teamFor } from '../functions/lib/postApplication.js'
@@ -27,6 +28,8 @@ const branches = {
   'Offer received': 'Accepted',
   'Unconditional offer': 'Accepted',
   'Mock PCI': 'Conditional offer',
+  'Mock PCI 3': 'Mock PCI 2',
+  'University funds confirmed': 'Deposit due',
   'PCI resit': 'Formal PCI',
   'PCI failed': 'Formal PCI',
   'Retest approved': 'PCI failed',
@@ -38,18 +41,20 @@ const branches = {
   Deferred: 'Travel',
   'Did not enrol': 'Travel',
 }
+const newStages = journeyStages.filter((s) => !mainPath.includes(s) && !Object.hasOwn(branches, s))
 export const stageOrder = [
   'Assessment',
   'Submitted',
   'Conditional offer',
   'Awaiting documents',
   ...new Set(
-    [...mainPath, ...Object.keys(branches)].filter(
+    [...mainPath, ...Object.keys(branches), ...newStages].filter(
       (s) => !['Assessment', 'Submitted', 'Conditional offer', 'Awaiting documents'].includes(s),
     ),
   ),
 ]
 function pathTo(stage) {
+  if (newStages.includes(stage)) return stage === received ? [received] : [received, stage]
   return branches[stage]
     ? [...pathTo(branches[stage]), stage]
     : mainPath.slice(0, mainPath.indexOf(stage) + 1)
@@ -108,10 +113,12 @@ export function populateScenarios(s, add, shift) {
       ],
     })
     Object.assign(r, {
+      ...(newStages.includes(r.stage) ? { applicationWorkflow: true } : {}),
       created: at(0),
       updated: at(path.length - 1),
       stageSince: at(path.length - 1),
-      closed: closed.includes(r.stage) ? at(path.length - 1) : null,
+      closed:
+        closed.includes(r.stage) || finalStages.includes(r.stage) ? at(path.length - 1) : null,
       university: s.courses[i % s.courses.length].university,
       tuitionPence: 1200000,
       team: teamFor(r.stage),
@@ -135,7 +142,8 @@ export function populateScenarios(s, add, shift) {
       leadId: 'enquiry-' + r.id,
       phone: '+91900000' + String(i).padStart(4, '0'),
     })
-    if (path.includes('Submitted')) r.submitted = at(1)
+    if (path.includes('Submitted') || (newStages.includes(r.stage) && r.stage !== received))
+      r.submitted = at(1)
     if (r.stage !== 'Draft') for (const label of r.required) r.docs[label] = doc(label)
     if (r.stage === 'Awaiting documents')
       Object.assign(r.docs.Passport, {
@@ -211,6 +219,9 @@ export function populateScenarios(s, add, shift) {
       registeredAt: r.created,
       owner,
       interest: r.course,
+      country: 'India',
+      intake: r.intake,
+      campus: r.campus,
       source: 'Practice open day',
       created: shift(end - path.length - 3),
       history: [{ action: 'Student registered', at: at(0), actor: 'Maya Shah' }],

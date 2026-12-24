@@ -1,3 +1,4 @@
+import { noticeActivity } from './lib/noticeActivity.js'
 import { chatContext, presentChat } from './lib/chat.js'
 import { moveDate, reportPeriod, reportMessage } from './lib/schedules.js'
 import { hrAccess, hrCan } from './lib/people.js'
@@ -11,8 +12,11 @@ import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https'
 import { randomUUID, createHash } from 'node:crypto'
 import {
   command,
+  workspaceCommand,
+  agentViewAudit,
   chatRoomAccess,
   identity,
+  previewIdentity,
   types,
   visible,
   readable,
@@ -110,7 +114,8 @@ export const evidence = onRequest({ region: 'asia-south1', maxInstances: 10 }, a
     const ticket = (await coll('downloads').doc(digest(key)).get()).data()
     must(ticket && ticket.expires.toMillis() > Date.now(), 'Download expired')
     const db = repo(),
-      a = await identity(db, ticket.email),
+      requester = await identity(db, ticket.email),
+      a = ticket.preview ? await previewIdentity(db, requester, ticket.preview) : requester,
       row = await db.get(ticket.type, ticket.id)
     must(
       row &&
@@ -125,8 +130,9 @@ export const evidence = onRequest({ region: 'asia-south1', maxInstances: 10 }, a
       org: a.org,
       name: 'Evidence downloaded',
       reference: ticket.id,
-      actor: a.name,
-      email: a.email,
+      actor: requester.name,
+      email: requester.email,
+      ...(ticket.preview ? { preview: ticket.preview } : {}),
       created: new Date().toISOString(),
     })
     res
@@ -144,7 +150,7 @@ export const evidence = onRequest({ region: 'asia-south1', maxInstances: 10 }, a
 })
 async function buildReport(a, db, options) {
   const pairs = await Promise.all(
-    ['cases', 'leads', 'messages', 'agencies', 'tasks'].map(async (t) => {
+    ['cases', 'messages', 'agencies', 'tasks'].map(async (t) => {
       if (a.org !== internal && t === 'agencies')
         return [t, [await db.get(t, a.org)].filter(Boolean)]
       const q = a.org === internal ? coll(t) : coll(t).where('org', '==', a.org)
@@ -223,8 +229,10 @@ export const workspace = onCall(
       must(auth?.token.email_verified, 'Sign in with a verified email address.')
       const session = async (db) => identity(db, auth.token.email)
       const db = repo(),
-        a = await session(db),
+        admin = await session(db),
+        a = data.preview ? await previewIdentity(db, admin, data.preview) : admin,
         t = data.type
+      if (data.op === 'noticeActivity') return noticeActivity(db, a, data.id)
       if (data.op === 'session') return a
       if (data.op === 'chatPage') {
         must(chatRoomAccess(a, data.org), 'Room unavailable')
@@ -234,6 +242,7 @@ export const workspace = onCall(
         let query = coll(ctx.type)
           .where(ctx.app ? 'caseId' : 'org', '==', data.caseId || data.org)
           .orderBy(FieldPath.documentId(), 'desc')
+        if (ctx.app) query = query.where('org', '==', data.org)
         if (data.before) query = query.startAfter(String(data.before))
         else if (
           revision === (data.revision || '') &&
@@ -248,7 +257,7 @@ export const workspace = onCall(
           more: page.size > 40,
           revision,
           pins: pinned
-            .filter(Boolean)
+            .filter((m) => m && m.org === data.org)
             .map((m) => presentChat(m, ctx))
             .filter((m) => m.file),
         }
@@ -260,6 +269,19 @@ export const workspace = onCall(
         const file = ctx.app ? ctx.files.get(message.source)?.file : message.file
         must(file, 'Attachment unavailable')
         const [bytes] = await getStorage().bucket().file(file.path).download()
+        if (data.preview) {
+          const ref = coll('audit').doc()
+          await ref.create(
+            agentViewAudit(
+              admin,
+              a,
+              'Opened chat attachment',
+              data.id,
+              new Date().toISOString(),
+              ref.id,
+            ),
+          )
+        }
         return { base64: bytes.toString('base64') }
       }
       if (data.op === 'report') {
@@ -268,7 +290,7 @@ export const workspace = onCall(
       }
       if (data.op === 'list') {
         must(types.includes(t), 'Unknown collection')
-        if (!readable(a, t)) return { rows: [], cursor: null }
+        if (t === 'leads' || !readable(a, t)) return { rows: [], cursor: null }
         let q = coll(t)
         if (a.org !== internal) {
           if (t === 'agencies')
@@ -317,6 +339,19 @@ export const workspace = onCall(
             contentType: 'application/octet-stream',
             metadata: { cacheControl: 'private,no-store' },
           })
+        if (data.preview) {
+          const ref = coll('audit').doc()
+          await ref.create(
+            agentViewAudit(
+              admin,
+              a,
+              'Uploaded attachment',
+              String(data.name).slice(0, 250),
+              new Date().toISOString(),
+              ref.id,
+            ),
+          )
+        }
         return { path, name: String(data.name).slice(0, 250) }
       }
       if (data.op === 'download') {
@@ -336,7 +371,8 @@ export const workspace = onCall(
             name: file.name,
             type: t,
             id: data.id,
-            email: a.email,
+            email: admin.email,
+            ...(data.preview ? { preview: a.email } : {}),
             expires: new Date(Date.now() + 120000),
           })
         const project = process.env.GCLOUD_PROJECT,
@@ -359,10 +395,19 @@ export const workspace = onCall(
       return await fs.runTransaction(async (tx) => {
         const db = repo(tx),
           actor = await session(db),
-          receipt = coll('requests').doc(auth.uid + '_' + data.requestId)
+          receipt = coll('requests').doc(
+            auth.uid + '_' + (data.preview ? digest(a.email) + '_' : '') + data.requestId,
+          )
         const prior = await tx.get(receipt)
         if (prior.exists) return prior.data().id
-        const id = await command(db, actor, data, new Date().toISOString(), randomUUID)
+        const id = await workspaceCommand(
+          db,
+          actor,
+          data.preview,
+          data,
+          new Date().toISOString(),
+          randomUUID,
+        )
         await db.flush()
         tx.create(receipt, { id, at: new Date() })
         return id

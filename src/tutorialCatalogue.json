@@ -187,7 +187,7 @@
       },
       {
         "start": 16.333,
-        "text": "Confirm submission. The stage changes to Submitted and the next handover goes to admissions. Use History to verify when the application was submitted."
+        "text": "Submit the received application for assessment. The stage changes to Application Assigned for Assessment. Use History to verify when the application was submitted."
       }
     ]
   },
@@ -204,7 +204,7 @@
     "chapters": [
       {
         "start": 0,
-        "text": "Filter Applications to Submitted, then open the stage board. The action menu on each card lists the next permitted transitions."
+        "text": "Filter Applications to Application Assigned for Assessment, then open the stage board. The action menu on each card lists the next permitted transitions."
       },
       {
         "start": 8.667,

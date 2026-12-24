@@ -1,3 +1,4 @@
+import DocumentPreview from './DocumentPreview'
 import React, { useEffect, useRef, useState } from 'react'
 import { CloudUpload, FileText, Check, Trash2, FolderOpen } from 'lucide-react'
 import { useCRM } from './ui'
@@ -9,6 +10,7 @@ import { identifyDocument } from './documentRecognition'
 export default function DocumentIntake({ record: r, submit }) {
   const { allowed, refresh, data } = useCRM()
   const [rows, setRows] = useState([]),
+    [preview, setPreview] = useState(null),
     [drag, setDrag] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('')
@@ -25,7 +27,10 @@ export default function DocumentIntake({ record: r, submit }) {
   }, [])
   const options = documentFields(actions.upload.fields, r)[0].options
   const done = r.required.filter((k) =>
-    ['Uploaded', 'Accepted', 'Not applicable'].includes(r.docs[k]?.status),
+    (r.studentIntake
+      ? ['Uploaded', 'Accepted']
+      : ['Uploaded', 'Accepted', 'Not applicable']
+    ).includes(r.docs[k]?.status),
   ).length
   const patch = (id, values) =>
     setRows((old) => old.map((row) => (row.id === id ? { ...row, ...values } : row)))
@@ -115,6 +120,7 @@ export default function DocumentIntake({ record: r, submit }) {
   )
   return (
     <section className="intake-desk" aria-label="Application document intake">
+      {preview && <DocumentPreview file={preview} close={() => setPreview(null)} />}
       <header>
         <div>
           <span className="desk-context">
@@ -188,6 +194,16 @@ export default function DocumentIntake({ record: r, submit }) {
                     {finished ? <Check size={19} /> : <FileText size={19} />}
                     <div>
                       <strong>{row.file.name}</strong>
+                      {row.state !== 'Invalid' && (
+                        <button
+                          type="button"
+                          className="action-chip"
+                          aria-label={'Preview ' + row.file.name}
+                          onClick={() => setPreview(row.file)}
+                        >
+                          Preview
+                        </button>
+                      )}
                       <small>
                         {row.error || row.state}
                         {!finished && row.type && r.docs[row.type]?.versions?.length
@@ -241,16 +257,18 @@ export default function DocumentIntake({ record: r, submit }) {
           </p>
         </>
       )}
-      {r.stage === 'Draft' && done === r.required.length && submit && (
-        <div className="desk-submit">
-          <span>
-            <Check size={17} /> Admission checklist complete
-          </span>
-          <button className="primary" onClick={submit}>
-            Submit application
-          </button>
-        </div>
-      )}
+      {['Draft', 'Application Received'].includes(r.stage) &&
+        done === r.required.length &&
+        submit && (
+          <div className="desk-submit">
+            <span>
+              <Check size={17} /> Admission checklist complete
+            </span>
+            <button className="primary" onClick={submit}>
+              Submit application
+            </button>
+          </div>
+        )}
     </section>
   )
 }

@@ -1,3 +1,4 @@
+import { studentFields } from '../functions/lib/student.js'
 import React, { useState } from 'react'
 import { Fields, FormStatus, jumpTo, useCRM, useFeedback } from './ui'
 import { run, upload } from './service'
@@ -15,7 +16,7 @@ function options(app, actor) {
   return Object.keys(labels).filter((op) =>
     op === 'upload'
       ? actor.grants.includes('upload')
-      : app.stage === 'Draft' && actor.grants.includes('intake'),
+      : ['Draft', 'Application Received'].includes(app.stage) && actor.grants.includes('intake'),
   )
 }
 export function InlineCaseForm({ op, app, actor, done, onCancel }) {
@@ -26,7 +27,9 @@ export function InlineCaseForm({ op, app, actor, done, onCancel }) {
   const [version] = useState(app.updated)
   const fields =
     op === 'editDraft'
-      ? forms.cases.filter((f) => f.key !== 'studentId')
+      ? app.studentIntake
+        ? studentFields
+        : forms.cases.filter((f) => f.key !== 'studentId')
       : documentFields(actions[op].fields, app)
   const fb = useFeedback(fields, values)
   if (!options(app, actor).includes(op))

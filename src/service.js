@@ -1,3 +1,5 @@
+import { migrateSample } from '../functions/lib/student.js'
+import { noticeActivity, isPartnerNotice } from '../functions/lib/noticeActivity.js'
 import { chatContext, presentChat } from '../functions/lib/chat.js'
 import { baseRoles, internal } from '../functions/lib/catalog'
 import { reporting } from '../functions/lib/reporting.js'
@@ -5,9 +7,10 @@ import { initializeApp } from 'firebase/app'
 import { getAuth, connectAuthEmulator } from 'firebase/auth'
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions'
 import {
-  command,
+  workspaceCommand,
   chatRoomAccess,
   identity,
+  previewIdentity,
   types,
   visible,
   readable,
@@ -37,7 +40,13 @@ if (env.VITE_EMULATORS === 'true') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099')
   connectFunctionsEmulator(fn, '127.0.0.1', 5001)
 }
-const call = async (d) => (await httpsCallable(fn, 'workspace', { timeout: 120000 })(d)).data
+export const previewEmail = new URLSearchParams(location.search).get('preview') || ''
+async function sampleActor(db) {
+  const admin = await identity(db, demoUser(), adminEmail)
+  return previewEmail ? previewIdentity(db, admin, previewEmail) : admin
+}
+const call = async (d) =>
+  (await httpsCallable(fn, 'workspace', { timeout: 120000 })({ ...d, preview: previewEmail })).data
 const requestedMode = new URLSearchParams(location.search).get('workspace')
 if (['sample', 'live'].includes(requestedMode)) sessionStorage.setItem('hb-mode', requestedMode)
 export const demoMode = () =>
@@ -56,7 +65,10 @@ function sampleDb() {
   )
   const stamp = new Date().toISOString()
   data.members.push(...missing.map((person) => ({ ...person, created: stamp, updated: stamp })))
-  if (!saved || missing.length) localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
+  const migrate = !data.studentMigration
+  if (migrate) migrateSample(data)
+  data.passportClaims ??= []
+  if (migrate || !saved || missing.length) localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
   for (const t of types) data[t] ??= []
   const db = {
     remove(t, k) {
@@ -94,13 +106,13 @@ function workspace(actor, data) {
 export async function load() {
   if (demoMode()) {
     const { data, db } = sampleDb(),
-      actor = await identity(db, demoUser(), adminEmail)
+      actor = await sampleActor(db)
     return workspace(
       actor,
       Object.fromEntries(
         types.map((t) => [
           t,
-          (t === 'chat' ? [] : data[t])
+          (['chat', 'leads'].includes(t) ? [] : data[t])
             .filter((r) => visible(actor, t, r) || (t === 'agencies' && r.id === actor.org))
             .map((r) => projectRow(actor, t, r)),
         ]),
@@ -110,7 +122,7 @@ export async function load() {
   const actor = await call({ op: 'session' })
   const rows = await Promise.all(
     types.map(async (type) => {
-      if (!readable(actor, type)) return [type, []]
+      if (type === 'leads' || !readable(actor, type)) return [type, []]
       let rows = [],
         cursor
       do {
@@ -125,7 +137,7 @@ export async function load() {
 }
 export async function run(c) {
   if (!demoMode()) {
-    const bytes = new TextEncoder().encode(JSON.stringify([auth.currentUser?.uid, c]))
+    const bytes = new TextEncoder().encode(JSON.stringify([auth.currentUser?.uid, previewEmail, c]))
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) =>
       x.toString(16).padStart(2, '0'),
     ).join('')
@@ -138,8 +150,10 @@ export async function run(c) {
   }
   return navigator.locks.request(SAMPLE_KEY, async () => {
     const { data, db } = sampleDb(),
-      a = await identity(db, demoUser(), adminEmail)
-    const id = await command(db, a, c, new Date().toISOString(), () => crypto.randomUUID())
+      admin = await identity(db, demoUser(), adminEmail)
+    const id = await workspaceCommand(db, admin, previewEmail, c, new Date().toISOString(), () =>
+      crypto.randomUUID(),
+    )
     localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
     return id
   })
@@ -196,7 +210,7 @@ async function practiceFile(file) {
   }
 }
 export async function resetPractice(restore) {
-  if (!demoMode() || demoUser() !== adminEmail)
+  if (previewEmail || !demoMode() || demoUser() !== adminEmail)
     throw Error('Select the sample administrator first.')
   return navigator.locks.request(SAMPLE_KEY, async () => {
     const { data } = sampleDb()
@@ -231,11 +245,37 @@ export async function resetPractice(restore) {
     }
   })
 }
+export async function getNoticeActivity(id) {
+  if (!demoMode()) return call({ op: 'noticeActivity', id })
+  const { db } = sampleDb()
+  return noticeActivity(db, await sampleActor(db), id)
+}
 export async function download(type, id, file) {
   let url
   if (demoMode()) {
     const blob = await practiceFile(file)
     if (!blob) throw Error('File is unavailable')
+    if (type === 'messages')
+      await navigator.locks.request(SAMPLE_KEY, async () => {
+        const { db, data } = sampleDb()
+        const row = await db.get(type, id)
+        if (!isPartnerNotice(row)) return
+        const a = await sampleActor(db)
+        if (!visible(a, type, row) || row.file?.path !== file.path)
+          throw Error('Attachment unavailable')
+        const requester = await identity(db, demoUser(), adminEmail)
+        db.put('audit', {
+          id: crypto.randomUUID(),
+          name: 'Evidence downloaded',
+          org: a.org,
+          reference: id,
+          actor: requester.name,
+          email: requester.email,
+          preview: previewEmail,
+          created: new Date().toISOString(),
+        })
+        localStorage.setItem(SAMPLE_KEY, JSON.stringify(data))
+      })
     url = URL.createObjectURL(blob)
   } else url = (await call({ op: 'download', type, id, path: file.path })).url
   const link = document.createElement('a')
@@ -248,7 +288,7 @@ export async function download(type, id, file) {
 export async function getReport(options) {
   if (!demoMode()) return call({ op: 'report', options })
   const { data, db } = sampleDb(),
-    a = await identity(db, demoUser(), adminEmail)
+    a = await sampleActor(db)
   if (!a.grants.includes('reports')) throw Error('Report permission required')
   return reporting(
     Object.fromEntries(
@@ -276,7 +316,7 @@ export async function chatPage(org, before, latest, caseId = '', revision = '') 
       revision,
     })
   const { data, db } = sampleDb(),
-    actor = await identity(db, demoUser(), adminEmail),
+    actor = await sampleActor(db),
     ctx = await chatContext(db, actor, org, caseId)
   const board = await db.get('chatBoards', ctx.key)
   const rows = data[ctx.type]
@@ -289,7 +329,7 @@ export async function chatPage(org, before, latest, caseId = '', revision = '') 
     more: rows.length > 40,
     revision: board?.revision || '',
     pins: data[ctx.type]
-      .filter((m) => board?.pins.includes(m.id))
+      .filter((m) => m.org === org && board?.pins.includes(m.id))
       .map((m) => presentChat(m, ctx))
       .filter((m) => m.file),
   }
@@ -300,7 +340,7 @@ export async function chatBlob(message) {
     return new Blob([Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0))])
   }
   const { db } = sampleDb(),
-    actor = await identity(db, demoUser(), adminEmail),
+    actor = await sampleActor(db),
     row = await db.get(message.caseId ? 'applicationChat' : 'chat', message.id)
   if (!row) throw Error('Attachment unavailable')
   const ctx = await chatContext(db, actor, row.org, row.caseId)

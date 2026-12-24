@@ -36,6 +36,14 @@ export function sample() {
       status: 'Active',
     })
   for (const member of samplePeople) add('members', member.id, member)
+  add('staffNotices', 'intake-briefing', {
+    name: 'Intake briefing',
+    text: 'Please review your assigned applications before the intake meeting.',
+    sender: 'Maya Shah',
+    recipient: adminEmail,
+    delivered: stamp,
+    readAt: null,
+  })
   const courses = [
     ['Business Management', 'York', 'UG'],
     ['Computer Science', 'London', 'PG'],
@@ -128,6 +136,9 @@ export function sample() {
       employeeEmail: m.email,
       position: ['Admissions director', 'Assessor', 'Counsellor'][i],
       department: 'Admissions',
+      team: 'Recruitment',
+      country: 'India',
+      location: 'Mumbai',
       date: '2025-01-06',
       basic: '45000',
       hra: '18000',

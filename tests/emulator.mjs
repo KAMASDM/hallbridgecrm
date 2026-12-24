@@ -138,29 +138,11 @@ const cmd = {
     courseId: 'course',
   },
 }
-const agencyLead = (
-  await invoke(north, {
-    type: 'leads',
-    op: 'create',
-    requestId: crypto.randomUUID(),
-    data: { ...cmd.data, source: 'Visit', interest: 'Management', next: 'Call', due: '2027-01-04' },
-  })
-).result
-assert.ok(agencyLead)
-const applicationRequest = { ...cmd, data: { leadId: agencyLead, courseIds: ['course'] } }
-assert.ok((await invoke(north, applicationRequest)).error)
-assert.ok(
-  (
-    await invoke(north, {
-      type: 'leads',
-      op: 'status',
-      requestId: crypto.randomUUID(),
-      id: agencyLead,
-      data: { status: 'Applied' },
-    })
-  ).result,
-)
-assert.ok((await invoke(south, applicationRequest)).error)
+const applicationRequest = {
+  ...cmd,
+  data: { ...cmd.data, country: 'India', passportNumber: 'TEST315' },
+}
+assert.ok((await invoke(north, cmd)).error)
 const created = await Promise.all([
   invoke(north, applicationRequest),
   invoke(north, applicationRequest),
@@ -168,6 +150,7 @@ const created = await Promise.all([
 assert.equal(created[0].result, created[1].result)
 assert.match(created[0].result, /^HB-/)
 const id = created[0].result
+assert.ok((await invoke(south, applicationRequest)).error)
 assert.equal((await invoke(south, { op: 'list', type: 'cases' })).result.rows.length, 0)
 const courseRow = {
   university: 'CSV Test University',
@@ -337,15 +320,13 @@ for (const [suffix, link] of [
     .set({ ...(await dueRef.get()).data(), id: 'reminder-' + suffix, ...link })
 }
 await fs.doc('hb_leads/qa-reminder-enquiry').set({ org: 'hallbridge', name: 'Anjali <Shah>' })
-await fs
-  .doc('hb_tasks/reminder-foreign')
-  .set({
-    ...(await dueRef.get()).data(),
-    id: 'reminder-foreign',
-    org: 'south',
-    owner: 'south@example.test',
-    caseId: id,
-  })
+await fs.doc('hb_tasks/reminder-foreign').set({
+  ...(await dueRef.get()).data(),
+  id: 'reminder-foreign',
+  org: 'south',
+  owner: 'south@example.test',
+  caseId: id,
+})
 await dailyTaskReminders.run({})
 await dailyTaskReminders.run({})
 const reminders = await fs.collection('hb_messages').where('taskId', '==', 'reminder-test').get()
@@ -392,23 +373,12 @@ const secondCourse = {
   university: 'Other University',
 }
 await fs.doc('hb_courses/' + secondCourse.id).set(secondCourse)
-const enquiry = await leadCommand('leads', 'create', {
+const registeredCase = await leadCommand('cases', 'create', {
   ...cmd.data,
   email: 'registration@example.test',
-  source: 'Walk in',
-  interest: 'Management',
-  due: '2027-01-04',
-  next: 'Call',
+  country: 'India',
+  passportNumber: 'TEST982',
 })
-await leadCommand('leads', 'status', { status: 'Applied' }, enquiry)
-const registeredCase = await leadCommand(
-  'leads',
-  'register',
-  { courseIds: ['course', secondCourse.id] },
-  enquiry,
-)
-const registration = (await fs.doc('hb_leads/' + enquiry).get()).data()
-assert.equal(registration.caseIds.length, 2)
 const sharedFile = (
   await invoke(staff, {
     op: 'uploadFile',
@@ -417,21 +387,26 @@ const sharedFile = (
   })
 ).result
 await leadCommand('cases', 'upload', { document: 'Passport', file: sharedFile }, registeredCase)
-const otherCase = registration.caseIds.find((key) => key !== registeredCase)
-const sibling = (await fs.doc('hb_cases/' + otherCase).get()).data()
-assert.equal(sibling.docs.Passport.versions[0].file.path, sharedFile.path)
-const stored = (await fs.doc('hb_objects/' + sharedFile.path.split('/').at(-1)).get()).data()
-assert.ok(registration.caseIds.every((key) => stored.refs.includes('hb_cases/' + key)))
-console.log(
-  'Registered two university applications atomically and verified both reference one storage object.',
-)
 const advance = (op, data) => leadCommand('cases', op, data, registeredCase)
 const application = async () => (await fs.doc('hb_cases/' + registeredCase).get()).data()
-for (const document of (await application()).required) await advance('upload', { document, file: sharedFile })
+for (const document of (await application()).required)
+  await advance('upload', { document, file: sharedFile })
 await advance('submit', {})
 const day = stamp.slice(0, 10),
-  appointment = { appointment: day + 'T10:00', timezone: 'Asia/Kolkata', owner: 'staff@example.test' }
-await advance('offer', {
+  appointment = {
+    appointment: day + 'T10:00',
+    timezone: 'Asia/Kolkata',
+    owner: 'staff@example.test',
+  }
+await advance('changeCourse', { courseId: secondCourse.id })
+await advance('sendForSubmission', { conditions: 'Transcript' })
+await advance('ysj', {
+  reference: 'YSJ-SUB',
+  date: day,
+  notes: 'Received',
+  universityStudentId: 'YSJ-TEST',
+})
+await advance('universityOffer', {
   conditions: 'Transcript',
   recipients: 'sample@example.test',
   file: sharedFile,
@@ -444,11 +419,20 @@ const task = (await fs.collection('hb_tasks').where('caseId', '==', registeredCa
 await leadCommand(
   'tasks',
   'perform',
-  { caseVersion: (await application()).updated, values: { ...appointment, feedback: 'First mock complete' } },
+  {
+    caseVersion: (await application()).updated,
+    values: { ...appointment, feedback: 'First mock complete' },
+  },
   task.id,
 )
-await advance('formalBooking', { ...appointment, feedback: 'Second mock complete' })
-await advance('pci', { date: day, result: 'Passed', notes: 'Passed' })
+await advance('formalBooking', {
+  ...appointment,
+  feedback: 'Second mock complete',
+  mockResult: 'Passed',
+})
+await advance('pci', { date: day, result: 'Cleared – First Attempt', notes: 'Passed' })
+await advance('awaitUco', {})
+await advance('unconditional', { date: day, clearance: 'University conditions satisfied' })
 for (const [reference, amount] of [
   ['A', 600],
   ['B', 400],
@@ -461,22 +445,9 @@ for (const [reference, amount] of [
     verification: 'Verified',
     file: sharedFile,
   })
-await advance('depositReview', { tuition: 2000 })
-assert.equal((await application()).docs['Pre-CAS financial evidence'].status, 'Requested')
-await advance('casLetter', { reference: 'TEST-CAS', date: day, file: sharedFile })
-await advance('upload', { document: 'Pre-CAS financial evidence', file: sharedFile })
-await advance('review', {
-  document: 'Pre-CAS financial evidence',
-  status: 'Accepted',
-  reason: 'Reviewed',
-})
-await advance('review', {
-  document: 'Approved-clinic TB certificate',
-  status: 'Not applicable',
-  reason: 'Checklist reviewed',
-})
-await advance('financeReview', { status: 'Requirements met', notes: 'Checked' })
-await advance('clearConditions', { notes: 'Satisfied' })
+await advance('beginCas', {})
+await advance('awaitCas', {})
+await advance('confirmFunds', { tuition: 2000, reference: 'TEST-FIN', date: day })
 await advance('cas', { reference: 'TEST-CAS', date: day })
 
 await advance('visaChecklist', {
@@ -489,16 +460,111 @@ for (const document of ['Passport', ...(await application()).visaRequired]) {
 }
 await advance('visa', { reference: 'TEST-GWF', date: day })
 await advance('outcome', {
-  result: 'Granted',
+  result: 'Visa Issued',
   date: day,
   reason: 'Practice visa outcome',
   file: sharedFile,
 })
-await advance('travel', { planned: day, actual: day })
-await advance('enrol', { result: 'Deferred', date: day, source: 'Practice registrar' })
-await advance('enrol', { result: 'Enrolled', date: day, source: 'Practice registrar', file: sharedFile })
-assert.equal((await application()).stage, 'Enrolled')
+await advance('enrol', { result: 'P2', date: day, source: 'Practice registrar' })
+await advance('enrol', {
+  result: 'Enrolment Done',
+  date: day,
+  source: 'Practice registrar',
+  file: sharedFile,
+})
+assert.equal((await application()).stage, 'Enrolment Done')
 assert.ok((await application()).closed)
 console.log(
-  'Passed production-handler journey through both mocks, formal PCI, deposit, financial review, CAS, visa, arrival, deferral and enrolment.',
+  'Passed production-handler journey through both mocks, formal PCI, deposit, financial review, CAS, visa and enrolment.',
 )
+
+const preview = { preview: 'south@example.test' }
+assert.deepEqual(
+  (await invoke(staff, { ...preview, op: 'session' })).result,
+  (await invoke(south, { op: 'session' })).result,
+)
+assert.ok((await invoke(south, { ...preview, op: 'session' })).error)
+const delegatedMessage = {
+  ...preview,
+  type: 'chat',
+  op: 'send',
+  requestId: crypto.randomUUID(),
+  data: { org: 'south', text: 'Agency update from admissions' },
+}
+const delegatedId = (await invoke(staff, delegatedMessage)).result
+assert.ok(delegatedId)
+assert.equal((await invoke(staff, delegatedMessage)).result, delegatedId)
+const delegatedAudit = (await fs.collection('hb_audit').where('reference', '==', delegatedId).get())
+  .docs
+assert.equal(delegatedAudit.length, 1)
+const entry = delegatedAudit[0].data()
+assert.equal(entry.email, 'staff@example.test')
+assert.equal(entry.preview, 'south@example.test')
+assert.equal(entry.org, 'south')
+assert.match(entry.name, /chat · send/)
+assert.ok(Date.parse(entry.created))
+const transfer = async (target, extras = {}) =>
+  invoke(staff, {
+    type: 'cases',
+    op: 'transfer',
+    id: registeredCase,
+    version: (await application()).updated,
+    requestId: crypto.randomUUID(),
+    data: { target, reason: 'Student requested reassignment', file: sharedFile },
+    ...extras,
+  })
+assert.ok((await transfer('member:south@example.test', preview)).error)
+assert.ok(
+  (
+    await transfer('member:south@example.test', {
+      data: { target: 'south', reason: 'No evidence' },
+    })
+  ).error,
+)
+assert.equal((await transfer('member:south@example.test')).result, registeredCase)
+assert.equal((await application()).agentEmail, 'south@example.test')
+assert.ok(
+  (await invoke(staff, { ...preview, op: 'list', type: 'cases' })).result.rows.some(
+    (r) => r.id === registeredCase,
+  ),
+)
+assert.equal((await transfer('hallbridge')).result, registeredCase)
+assert.ok(
+  !(await invoke(south, { op: 'list', type: 'cases' })).result.rows.some(
+    (r) => r.id === registeredCase,
+  ),
+)
+const noticeId = await leadCommand('staffNotices', 'publish', {
+  title: 'Intake',
+  text: 'Registration starts today',
+  recipients: ['staff@example.test'],
+})
+assert.equal(await leadCommand('staffNotices', 'read', {}, noticeId), noticeId)
+assert.ok((await fs.doc('hb_staffNotices/' + noticeId).get()).data().readAt)
+console.log(
+  'Verified audited agent-view writes and permission limits, evidenced transfers in both directions, agency scope, and staff read receipts.',
+)
+const otherCase = await leadCommand('cases', 'create', {
+  name: 'Second student',
+  country: 'India',
+  passportNumber: 'TEST984',
+  email: 'second@example.test',
+})
+for (const [type, rows] of [
+  ['cases', [await application(), (await fs.doc('hb_cases/' + otherCase).get()).data()]],
+  [
+    'tasks',
+    (await fs.collection('hb_tasks').where('org', '==', 'hallbridge').limit(2).get()).docs.map(
+      (d) => d.data(),
+    ),
+  ],
+]) {
+  const records = rows.map((r) => ({ id: r.id, version: r.updated || stamp }))
+  for (const r of rows.filter((r) => !r.updated))
+    await fs.doc('hb_' + type + '/' + r.id).update({ updated: stamp })
+  const assignment = { owner: 'staff@example.test', next: 'Contact student', due: '2027-01-06' }
+  await leadCommand(type, 'bulkAssign', { records, assignment })
+  for (const r of rows)
+    assert.equal((await fs.doc('hb_' + type + '/' + r.id).get()).data().owner, assignment.owner)
+}
+console.log('Verified bulk assignment of applications and tasks.')

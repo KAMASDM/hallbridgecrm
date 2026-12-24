@@ -18,23 +18,24 @@ async function recognizeImage(image) {
     await worker.terminate()
   }
 }
+export async function readDocxText(file) {
+  const { unzipSync, strFromU8 } = await import('fflate')
+  const files = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+    filter: (f) => f.name === 'word/document.xml' && f.originalSize < 4000000,
+  })
+  if (!files['word/document.xml']) return ''
+  const doc = new DOMParser().parseFromString(
+    strFromU8(files['word/document.xml']),
+    'application/xml',
+  )
+  return Array.from(doc.getElementsByTagNameNS('*', 'p'), (p) =>
+    Array.from(p.getElementsByTagNameNS('*', 't'), (n) => n.textContent).join(''),
+  ).join('\n')
+}
 export async function readDocumentText(file) {
   const ext = file.name.split('.').at(-1).toLowerCase()
   if (ext === 'txt') return await file.slice(0, 32000).text()
-  if (ext === 'docx') {
-    const { unzipSync, strFromU8 } = await import('fflate')
-    const files = unzipSync(new Uint8Array(await file.arrayBuffer()), {
-      filter: (f) => f.name === 'word/document.xml' && f.originalSize < 4000000,
-    })
-    if (!files['word/document.xml']) return ''
-    const doc = new DOMParser().parseFromString(
-      strFromU8(files['word/document.xml']),
-      'application/xml',
-    )
-    return Array.from(doc.getElementsByTagNameNS('*', 't'), (n) => n.textContent)
-      .join(' ')
-      .slice(0, 8000)
-  }
+  if (ext === 'docx') return (await readDocxText(file)).slice(0, 8000)
   if (ext === 'pdf' || file.type === 'application/pdf') {
     const [pdf, { default: workerSrc }] = await Promise.all([
       import('pdfjs-dist/build/pdf.mjs'),
