@@ -49,7 +49,7 @@ import { CommandPalette } from './CommandPalette'
 import { QuickCreate } from './QuickCreate'
 import Auth, { Brand, invitationEmail } from './Auth'
 import { InstallApp } from './InstallApp'
-import { Dashboard } from './Dashboard'
+import { Dashboard, StageDashboard } from './Dashboard'
 import { Tutorials } from './Tutorials'
 import { Guidance } from './Guidance'
 import { samplePeople } from './sample'
@@ -64,6 +64,7 @@ const groups = [
       ['home', 'Overview', LayoutDashboard],
       ['tasks', 'Work queue', ListChecks, 'tasks'],
       ['cases', 'Applications', Files, 'admissions'],
+      ['stage-dashboard', 'Hallbridge stage dashboard', ChartNoAxesCombined, 'admissions'],
       ['interviews', 'Pre-CAS Interview', ListChecks, 'admissions'],
     ],
   ],
@@ -792,6 +793,8 @@ function App() {
                 />
               ) : current === 'home' ? (
                 <Dashboard />
+              ) : current === 'stage-dashboard' && actor.org === 'hallbridge' ? (
+                <StageDashboard />
               ) : current === 'interviews' ? (
                 <RecordList type="cases" interviews />
               ) : current === 'pipeline' ? (

@@ -22,6 +22,7 @@ export const enquiryProfile = [
   opt('country', 'Country of residence'),
   opt('zipCode', 'Postal or ZIP code'),
   opt('passportNumber', 'Passport number'),
+  opt('placeOfIssue', 'Place of Issue'),
   f('married', 'Married', 'select', ['Yes', 'No'], false),
   opt('nationality', 'Nationality'),
   opt('birthDate', 'Date of birth', 'date'),

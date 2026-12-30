@@ -202,6 +202,7 @@ export const categories = {
   payment: ['Payment confirmation', 'Your payment record has been updated.'],
   cas: ['CAS available', 'Your Confirmation of Acceptance for Studies is available for review.'],
   visa: ['Visa update', 'There is an update on your visa record.'],
+  enrolled: ['Enrolment complete', 'Your enrolment has been recorded.'],
   travel: ['Travel and enrolment', 'Please confirm your travel and enrolment details.'],
   followup: ['Application follow-up', 'Your adviser has a follow-up regarding your application.'],
   agency: ['Agency update', 'Please review this update from the Hallbridge team.'],
@@ -239,6 +240,7 @@ const emailActions = {
   cas: ['Ask about my CAS'],
   visa: ['Discuss my visa update'],
   travel: ['Confirm my travel details'],
+  enrolled: ['Ask about my enrolment'],
   followup: ['Reply to my adviser'],
   agency: ['Reply to the partnerships team'],
   concern: ['Respond to this concern'],
@@ -398,17 +400,6 @@ export const actions = {
     from: ['Mock PCI 2'],
     to: 'Mock PCI 3',
     fields: [f('feedback', 'Second mock feedback', 'textarea'), ...interview],
-  },
-  confirmFunds: {
-    label: 'Confirm university receipt of funds',
-    right: 'progress',
-    from: ['Unconditional offer', 'Deposit due', 'Payment', 'Financial and TB documents'],
-    to: 'University funds confirmed',
-    fields: [
-      f('tuition', 'Confirmed tuition fee (GBP)', 'number'),
-      f('reference', 'University finance confirmation reference'),
-      f('date', 'Confirmation date', 'date'),
-    ],
   },
   formalBooking: {
     label: 'Record mock interview outcome',
@@ -578,6 +569,22 @@ export const actions = {
     right: 'assess',
     fields: [f('reason', 'Approval reason', 'textarea')],
   },
+  requestMock: {
+    label: 'Request to Book Mock Interview',
+    right: 'intake',
+    fields: [
+      f('appointment', 'Preferred interview time', 'datetime-local'),
+      f('timezone', 'Time zone'),
+    ],
+  },
+  interviewRecorded: {
+    label: 'Interview Recorded',
+    right: 'upload',
+    fields: [
+      f('date', 'Interview date', 'date'),
+      f('notes', 'Interview notes', 'textarea', null, false),
+    ],
+  },
   payment: {
     label: 'Record payment',
     right: 'progress',
@@ -587,7 +594,6 @@ export const actions = {
       f('currency', 'Currency'),
       f('date', 'Payment date', 'date'),
       f('reference', 'Payment reference'),
-      choice('verification', 'Verification', ['Pending', 'Verified', 'Rejected']),
       f('file', 'Payment receipt', 'file'),
     ],
   },
@@ -685,9 +691,8 @@ export const actions = {
     label: 'Log YSJ submission',
     right: 'assess',
     fields: [
-      f('reference', 'YSJ reference'),
+      f('universityStudentId', 'University Student ID'),
       f('date', 'Submission date', 'date'),
-      f('notes', 'Acknowledgement'),
     ],
   },
   note: {
@@ -739,13 +744,14 @@ Object.assign(actions, {
   paymentStatus: {
     label: 'Update payment status',
     right: 'progress',
-    fields: [choice('paymentStatus', 'Payment status', paymentBands)],
+    fields: actions.payment.fields.map((f) =>
+      f.key === 'reference'
+        ? { ...f, label: 'Payment reference (existing to correct, new to add)' }
+        : f,
+    ),
   },
 })
 actions.ysj.to = waitingOffer
-actions.ysj.fields.push(
-  f('universityStudentId', 'University Student ID (if issued)', 'text', null, false),
-)
 for (const [stage, operations] of Object.entries(stageActions)) {
   for (const op of operations) {
     const a = actions[op]
@@ -762,7 +768,7 @@ actions.conditions.from.push(
   'UCO Documents Pending',
   'Waiting for UCO',
 )
-actions.confirmFunds.from.push('CAS Documents Pending', 'Waiting for CAS')
+actions.cas.from.push('Unconditional offer', 'Deposit due', 'Payment')
 actions.financeReview.from.push('CAS Documents Pending', 'Waiting for CAS')
 actions.visaChecklist.from.push('CAS Issued')
 

@@ -344,11 +344,11 @@
     "chapters": [
       {
         "start": 0,
-        "text": "Open Record payment on a Deposit due case. Enter each receipt separately with its amount, currency, date, reference and verification status."
+        "text": "Open Record payment on a Deposit due case. Enter each receipt separately with its amount, currency, date and reference."
       },
       {
         "start": 9.833,
-        "text": "A verified payment counts towards the deposit threshold. Attach the receipt and save the payment before confirming that half of tuition has been received."
+        "text": "A recorded payment counts towards the deposit threshold. Attach the receipt and save the payment before confirming that half of tuition has been received."
       },
       {
         "start": 20,

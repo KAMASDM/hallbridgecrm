@@ -1,3 +1,4 @@
+import { paidPence } from '../functions/lib/postApplication.js'
 import { universityIds } from '../functions/lib/student.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -45,9 +46,11 @@ test('unified intake, duplicate passport, optional UG, course history and both p
   const profile = {
     name: 'Test Student',
     passportNumber: 'Ab-2345',
+    placeOfIssue: 'Delhi',
     country: 'India',
     email: 'student@example.test',
   }
+  await assert.rejects(run('create', { ...profile, placeOfIssue: '' }, agent), /place of issue/)
   ref = await run('create', profile, agent)
   const row = () => db.get('cases', ref)
   assert.equal((await row()).stage, 'Application Received')
@@ -102,11 +105,27 @@ test('unified intake, duplicate passport, optional UG, course history and both p
   await run('assessmentHold', { reason: 'Missing evidence' })
   await run('resumeAssessment')
   await run('sendForSubmission', { conditions: 'Final transcript' })
-  await run('ysj', { reference: 'SUB-1', date, notes: 'Received', universityStudentId: 'YSJ-102' })
+  await run('ysj', { date, universityStudentId: 'YSJ-102' })
   assert.equal((await row()).universityStudentId, 'YSJ-102')
   assert.equal((await row()).stage, 'Waiting for Conditional Offer Letter')
   await run('universityOffer', { date })
   await assert.rejects(run('unconditional', { date }), /unavailable/)
+  await run('requestMock', booking, agent)
+  await run('interviewRecorded', { date }, agent)
+  for (const document of ['UCO documents', 'CAS documents']) {
+    await run(
+      'upload',
+      { document, file: { path: 'test/' + document, name: 'evidence.pdf' } },
+      agent,
+    )
+    assert.equal((await row()).docs[document].versions.length, 1)
+  }
+  assert.equal(
+    (await db.find('staffNotices', 'caseId', ref)).filter(
+      (n) => n.org === 'hallbridge' && n.recipient === admin.email,
+    ).length,
+    4,
+  )
   await run('mock', booking)
   const firstPass = 'passed-first-mock'
   db.put('cases', { ...(await row()), id: firstPass })
@@ -153,20 +172,14 @@ test('unified intake, duplicate passport, optional UG, course history and both p
   await run('changeCourse', { courseId: 'york' }, agent)
   await run('beginCas')
   await run('awaitCas')
-  await assert.rejects(
-    run('confirmFunds', { date, reference: 'FIN', tuition: '2000' }),
-    /verified fee deposit/,
-  )
-  await run('payment', {
-    date,
-    amount: '1000',
-    currency: 'GBP',
-    reference: 'P1',
-    verification: 'Verified',
-  })
+  const receipt = { date, currency: 'GBP', reference: 'P1' }
+  await run('payment', { ...receipt, amount: '800', tuition: '2000' })
+  assert.equal((await row()).paymentStatus, 'Paid Less Than 50%')
+  await assert.rejects(run('cas', { date, reference: 'CAS1' }), /50%/)
+  await run('paymentStatus', { ...receipt, amount: '1100' })
+  assert.equal((await row()).paymentStatus, 'Paid 50% or Above')
+  assert.equal(paidPence(await row()), 110000)
   assert.equal((await row()).stage, 'Waiting for CAS')
-  await run('paymentStatus', { paymentStatus: 'Paid 50% or Above' })
-  await run('confirmFunds', { date, reference: 'FIN', tuition: '2000' })
   await run('cas', { date, reference: 'CAS1' })
   await run('visa', { date, reference: 'GWF1' })
   await run('ukviInterview')
@@ -174,6 +187,12 @@ test('unified intake, duplicate passport, optional UG, course history and both p
   await run('enrol', { date, result: 'P2', source: 'Registrar' })
   await run('enrol', { date, result: 'Enrolment Done', source: 'Registrar' })
   assert.equal((await row()).stage, 'Enrolment Done')
-  await run('paymentStatus', { paymentStatus: 'Paid Less Than 50%' })
+  assert.ok((await row()).closed)
+  assert.ok(
+    (await db.find('tasks', 'caseId', ref))
+      .filter((t) => t.operation === 'enrol')
+      .every((t) => t.status === 'Done'),
+  )
+  await run('paymentStatus', { ...receipt, amount: '990' })
   assert.equal((await row()).stage, 'Enrolment Done')
 })

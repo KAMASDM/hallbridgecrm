@@ -107,47 +107,50 @@ function fileRefs(obj) {
   return typeof obj.path === 'string' && typeof obj.name === 'string' ? [obj, ...nested] : nested
 }
 const digest = (value) => createHash('sha256').update(value).digest('hex')
-export const evidence = onRequest({ region: 'asia-south1', maxInstances: 10 }, async (req, res) => {
-  try {
-    const key = String(req.query.key || '')
-    must(key.length === 72)
-    const ticket = (await coll('downloads').doc(digest(key)).get()).data()
-    must(ticket && ticket.expires.toMillis() > Date.now(), 'Download expired')
-    const db = repo(),
-      requester = await identity(db, ticket.email),
-      a = ticket.preview ? await previewIdentity(db, requester, ticket.preview) : requester,
-      row = await db.get(ticket.type, ticket.id)
-    must(
-      row &&
-        visible(a, ticket.type, row) &&
-        fileRefs(projectRow(a, ticket.type, row)).some((f) => f.path === ticket.path),
-    )
-    const file = getStorage().bucket().file(ticket.path),
-      [bytes] = await file.download()
-    const audit = coll('audit').doc()
-    await audit.set({
-      id: audit.id,
-      org: a.org,
-      name: 'Evidence downloaded',
-      reference: ticket.id,
-      actor: requester.name,
-      email: requester.email,
-      ...(ticket.preview ? { preview: ticket.preview } : {}),
-      created: new Date().toISOString(),
-    })
-    res
-      .set({
-        'Cache-Control': 'private, no-store',
-        'Content-Disposition':
-          "attachment; filename*=UTF-8''" + encodeURIComponent(ticket.name).replace(/'/g, '%27'),
-        'Content-Type': 'application/octet-stream',
-        'X-Content-Type-Options': 'nosniff',
+export const evidence = onRequest(
+  { region: 'asia-south1', maxInstances: 10, cors: true },
+  async (req, res) => {
+    try {
+      const key = String(req.query.key || '')
+      must(key.length === 72)
+      const ticket = (await coll('downloads').doc(digest(key)).get()).data()
+      must(ticket && ticket.expires.toMillis() > Date.now(), 'Download expired')
+      const db = repo(),
+        requester = await identity(db, ticket.email),
+        a = ticket.preview ? await previewIdentity(db, requester, ticket.preview) : requester,
+        row = await db.get(ticket.type, ticket.id)
+      must(
+        row &&
+          visible(a, ticket.type, row) &&
+          fileRefs(projectRow(a, ticket.type, row)).some((f) => f.path === ticket.path),
+      )
+      const file = getStorage().bucket().file(ticket.path),
+        [bytes] = await file.download()
+      const audit = coll('audit').doc()
+      await audit.set({
+        id: audit.id,
+        org: a.org,
+        name: 'Evidence downloaded',
+        reference: ticket.id,
+        actor: requester.name,
+        email: requester.email,
+        ...(ticket.preview ? { preview: ticket.preview } : {}),
+        created: new Date().toISOString(),
       })
-      .send(bytes)
-  } catch {
-    res.set('Cache-Control', 'no-store').status(403).send('Download expired or unavailable.')
-  }
-})
+      res
+        .set({
+          'Cache-Control': 'private, no-store',
+          'Content-Disposition':
+            "attachment; filename*=UTF-8''" + encodeURIComponent(ticket.name).replace(/'/g, '%27'),
+          'Content-Type': 'application/octet-stream',
+          'X-Content-Type-Options': 'nosniff',
+        })
+        .send(bytes)
+    } catch {
+      res.set('Cache-Control', 'no-store').status(403).send('Download expired or unavailable.')
+    }
+  },
+)
 async function buildReport(a, db, options) {
   const pairs = await Promise.all(
     ['cases', 'messages', 'agencies', 'tasks'].map(async (t) => {

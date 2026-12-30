@@ -106,7 +106,7 @@ const enquirySteps = [
       [
         ClipboardList,
         'Personal background',
-        ['nationality', 'birthDate', 'passportNumber', 'married', 'visaRefusal'],
+        ['nationality', 'birthDate', 'passportNumber', 'placeOfIssue', 'married', 'visaRefusal'],
       ],
     ],
   },

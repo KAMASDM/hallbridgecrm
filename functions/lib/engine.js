@@ -14,6 +14,7 @@ import {
   studentFields,
   mandatoryDocuments,
   passportKey,
+  currentUniversityId,
   programme,
 } from './student.js'
 import { isPartnerNotice } from './noticeActivity.js'
@@ -21,7 +22,9 @@ import { overrideFields } from './overrides.js'
 import {
   catalogueTuition,
   paidPence,
+  isPaymentReceipt,
   paidBand,
+  studentDepositMet,
   financeEvidence,
   financeEvidenceMet,
   offerStages,
@@ -34,7 +37,13 @@ import { appliedEnquiry } from './enquiries.js'
 import { chatContext, checklistSource } from './chat.js'
 import { courseChange, courseIndex, courseKey, importCourseId } from './courseImport.js'
 import { reviewBands } from './admissions.js'
-import { documentFields, visaRequired, casRequired } from './documents.js'
+import {
+  stageDocuments,
+  applicationDocuments,
+  documentFields,
+  visaRequired,
+  casRequired,
+} from './documents.js'
 import { reviewFields, finalReviewFields, hrCan, hrAccess } from './people.js'
 import {
   autoTasks,
@@ -485,7 +494,7 @@ export async function command(db, a, c, now, id, approved = false) {
       (row) => row.org === agency && !row.disposed,
     )
   const shareVersions = (docs, label, versions) => {
-    if (['Statement of purpose', 'Offer condition documents'].includes(label)) return
+    if (applicationDocuments.includes(label)) return
     const previous = docs[label]?.versions || []
     const paths = new Set(previous.map((v) => v.file.path))
     const added = versions.filter((v) => !paths.has(v.file.path))
@@ -1338,8 +1347,9 @@ export async function command(db, a, c, now, id, approved = false) {
           }
         }
         if (type === 'cases') {
-          for (const m of await db.find('applicationChat', 'caseId', r.id))
-            db.remove('applicationChat', m.id)
+          for (const collection of ['applicationChat', 'staffNotices'])
+            for (const item of await db.find(collection, 'caseId', r.id))
+              db.remove(collection, item.id)
           db.remove('chatBoards', 'case_' + r.id)
         }
         const refs = [r.id, ...(related ? [related.id] : [])]
@@ -1545,7 +1555,15 @@ export async function command(db, a, c, now, id, approved = false) {
       need(a, act.right)
       must(availableDecision(r, c.op), 'This action is unavailable for this offer or decision')
       if (act.from) must(act.from.includes(r.stage), 'Action unavailable at this stage')
-      const d = validate(documentFields(act.fields, r, c.op), input),
+      const values =
+        c.op === 'ysj'
+          ? {
+              ...input,
+              universityStudentId:
+                input.universityStudentId || input.reference || currentUniversityId(r),
+            }
+          : input
+      const d = validate(documentFields(act.fields, r, c.op), values),
         p = {}
       if (c.op === 'note') {
         must(org === internal, 'Staff access required')
@@ -1575,7 +1593,8 @@ export async function command(db, a, c, now, id, approved = false) {
         d.handoffOwner = next.email
         p.owner = next.email
       }
-      const control = override ? null : await db.get('controls', c.op)
+      const payment = ['payment', 'paymentStatus'].includes(c.op)
+      const control = override ? null : await db.get('controls', payment ? 'payment' : c.op)
       if (control?.evidence === 'Required' && !d.file)
         d.file = validate(
           [{ key: 'file', label: 'Supporting evidence', type: 'file', required: true }],
@@ -1681,11 +1700,7 @@ export async function command(db, a, c, now, id, approved = false) {
         }
         if (!r.studentIntake && financeEvidence.includes(d.document) && r.financeStatus)
           p.financeStatus = 'Outstanding'
-        if (
-          c.op === 'upload' &&
-          !['Statement of purpose', 'Offer condition documents'].includes(d.document) &&
-          r.studentId
-        )
+        if (c.op === 'upload' && !applicationDocuments.includes(d.document) && r.studentId)
           for (const sibling of await siblings(r.studentId, r.org)) {
             if (sibling.id === r.id) continue
             const docs = { ...sibling.docs }
@@ -1727,7 +1742,15 @@ export async function command(db, a, c, now, id, approved = false) {
         must(!missing.length, 'Review and accept visa evidence: ' + missing.join(', '))
       }
       if (c.op === 'accept') p.next = 'Upload university offer letter'
-      if (c.op === 'payment') {
+      if (payment) {
+        if (d.tuition) {
+          const pence = Math.round(Number(d.tuition) * 100)
+          must(
+            /^\d+(?:\.\d{1,2})?$/.test(d.tuition) && Number.isSafeInteger(pence) && pence > 0,
+            'Enter a positive tuition fee to the nearest penny',
+          )
+          p.tuitionPence = pence
+        }
         must(
           d.currency.toUpperCase() === 'GBP' &&
             /^\d+(?:\.\d{1,2})?$/.test(d.amount) &&
@@ -1738,13 +1761,16 @@ export async function command(db, a, c, now, id, approved = false) {
         const previous = r.history
           .filter(
             (x) =>
-              x.action === 'Record payment' &&
+              isPaymentReceipt(x) &&
               x.reference?.trim().toLowerCase() === d.reference.toLowerCase(),
           )
           .at(-1)
         must(
-          !previous || (previous.verification !== 'Verified' && +previous.amount === +d.amount),
-          'This payment reference has already been recorded with a verified or different amount',
+          c.op === 'paymentStatus' ||
+            !previous ||
+            (['Pending', 'Rejected'].includes(previous.verification) &&
+              +previous.amount === +d.amount),
+          'This payment reference has already been used. Choose Update payment status to correct its amount.',
         )
       }
       if (c.op === 'depositReview') {
@@ -1761,7 +1787,7 @@ export async function command(db, a, c, now, id, approved = false) {
         )
         must(
           paidPence(r) >= Math.ceil(p.tuitionPence / 2),
-          'Verified GBP receipts must cover at least 50% of tuition',
+          'GBP receipts must cover at least 50% of tuition',
         )
         p.financeStatus = 'Outstanding'
       }
@@ -1818,23 +1844,11 @@ export async function command(db, a, c, now, id, approved = false) {
           'Verify the minimum deposit first',
         )
       }
-      if (r.studentIntake && c.op === 'confirmFunds') {
-        must(paidPence(r) > 0, 'Record a verified fee deposit before confirming university receipt')
-        const tuitionPence = Math.round(Number(d.tuition) * 100)
+      if (r.studentIntake && c.op === 'cas')
         must(
-          /^\d+(?:\.\d{1,2})?$/.test(d.tuition) &&
-            Number.isSafeInteger(tuitionPence) &&
-            tuitionPence > 0 &&
-            (!r.tuitionPence || r.tuitionPence === tuitionPence),
-          'Use the confirmed tuition fee for this course',
+          r.stage === 'University funds confirmed' || studentDepositMet(r),
+          'Record tuition and payments covering at least 50% before issuing CAS',
         )
-        must(
-          paidPence(r) >= Math.ceil(tuitionPence / 2),
-          'Verified receipts must cover the minimum 50% deposit',
-        )
-        p.tuitionPence = tuitionPence
-        p.fundsConfirmed = { reference: d.reference, date: d.date, by: actor }
-      }
       if (r.studentIntake && c.op === 'universityOffer') {
         p.offerType = 'Conditional'
         p.conditionsMet = false
@@ -1939,8 +1953,6 @@ export async function command(db, a, c, now, id, approved = false) {
             p.pciAttempts = r.stage === 'PCI resit' ? 2 : 1
             p.finalPciFailure = d.result === pciResults[3]
           }
-          if (c.op === 'cas' && r.studentIntake)
-            must(r.fundsConfirmed, 'Confirm university receipt of funds before issuing CAS')
           if (c.op === 'universityOffer') {
             p.offerType = 'Conditional'
             p.conditions = d.conditions || r.conditions || ''
@@ -1984,10 +1996,12 @@ export async function command(db, a, c, now, id, approved = false) {
             (!Object.hasOwn(legacyStageMap, d.target) || !!r.applicationWorkflow)
         if (d.paymentStatus) p.paymentStatus = d.paymentStatus
         const uid =
-          c.op === 'ysj' && d.universityStudentId && d.universityStudentId !== r.universityStudentId
+          c.op === 'ysj' &&
+          d.universityStudentId &&
+          d.universityStudentId !== currentUniversityId(r)
             ? uidEvent(r, d.universityStudentId, r)
             : null
-        if (uid) p.universityStudentId = uid.uid
+        if (c.op === 'ysj') p.universityStudentId = d.universityStudentId
         const { handoff, handoffOwner, ...publicUpdate } = d
         if (handoff || handoffOwner || p.stage !== r.stage)
           make('notes', {
@@ -2007,8 +2021,8 @@ export async function command(db, a, c, now, id, approved = false) {
             stage: p.stage,
           }),
         ]
-        if (c.op === 'payment' && !d.paymentStatus && d.verification === 'Verified') {
-          const band = paidBand({ ...r, history: p.history })
+        if (payment) {
+          const band = paidBand({ ...r, ...p })
           if (band) p.paymentStatus = band
         }
         if (p.stage !== r.stage) p.stageSince = now
@@ -2039,10 +2053,10 @@ export async function command(db, a, c, now, id, approved = false) {
         if (
           jobs.length &&
           (p.stage !== r.stage ||
-            ((r.applicationWorkflow || p.applicationWorkflow) &&
+            ((r.studentIntake || r.applicationWorkflow || p.applicationWorkflow) &&
               jobs[0][0] !== r.next &&
               [
-                'confirmFunds',
+                'paymentStatus',
                 'financeReview',
                 'depositReview',
                 'visaChecklist',
@@ -2063,6 +2077,7 @@ export async function command(db, a, c, now, id, approved = false) {
         )
           p.next = 'Record CAS'
         if (p.closed) p.next = 'Review outcome history'
+        if (c.op === 'enrol' && p.closed) p.due = null
         result = update(type, r, p)
         if (
           p.stage !== r.stage ||
@@ -2074,7 +2089,7 @@ export async function command(db, a, c, now, id, approved = false) {
             'financeReview',
             'updateJourney',
             'visaChecklist',
-            'confirmFunds',
+            'paymentStatus',
             'depositReview',
             'payment',
             'review',
@@ -2160,9 +2175,31 @@ export async function command(db, a, c, now, id, approved = false) {
               cas: 'cas',
               outcome: 'visa',
               travel: 'travel',
-              enrol: 'travel',
+              enrol: ['Enrolled', 'Enrolment Done'].includes(p.stage) ? 'enrolled' : 'travel',
               reject: 'decision',
             }[c.op]
+        const agentUpdate =
+          org !== internal &&
+          (['mock', 'requestMock', 'interviewRecorded'].includes(c.op) ||
+            (c.op === 'upload' && stageDocuments.includes(d.document)))
+        if (agentUpdate) {
+          const title = c.op === 'upload' ? 'Uploaded ' + d.document : act.label
+          for (const member of await db.find('members', 'org', internal)) {
+            if (member.status === 'Active' && has(await identity(db, member.email), 'admissions'))
+              make('staffNotices', {
+                org: internal,
+                recipient: member.email,
+                sender: actor,
+                name: title + ' · ' + r.name,
+                text: [r.id, actor, d.appointment, d.timezone, d.notes, d.file?.name]
+                  .filter(Boolean)
+                  .join(' · '),
+                delivered: now,
+                readAt: null,
+                caseId: r.id,
+              })
+          }
+        }
         if (notification) {
           const detail = [
             c.op === 'outstanding' ? d.notes : '',

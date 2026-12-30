@@ -10,14 +10,20 @@ export function catalogueTuition(text = '') {
   const match = /^(?:£|GBP\s+)([\d,]+(?:\.\d{1,2})?)(?=\s|$)/i.exec(text.trim())
   return match ? Math.round(Number(match[1].replaceAll(',', '')) * 100) : 0
 }
+export function isPaymentReceipt(entry) {
+  return (
+    ['Record payment', 'Update payment status'].includes(entry.action) &&
+    !!entry.reference &&
+    !!entry.amount
+  )
+}
 export function paidPence(record) {
   const receipts = new Map()
   for (const e of record.history || []) {
     if (
-      e.action === 'Record payment' &&
-      e.verification === 'Verified' &&
-      e.currency?.toUpperCase() === 'GBP' &&
-      e.reference
+      isPaymentReceipt(e) &&
+      (!e.verification || e.verification === 'Verified') &&
+      e.currency?.toUpperCase() === 'GBP'
     ) {
       receipts.set(e.reference.trim().toLowerCase(), Math.round(Number(e.amount) * 100))
     }
@@ -28,6 +34,14 @@ export function paidBand(record) {
   const paid = paidPence(record)
   if (!record.tuitionPence || !paid) return ''
   return paymentBands[paid >= Math.ceil(record.tuitionPence / 2) ? 1 : 0]
+}
+export function paymentSummary(record) {
+  return (
+    paidBand(record) || record.paymentStatus || (paidPence(record) ? 'Tuition not recorded' : '')
+  )
+}
+export function studentDepositMet(r) {
+  return !!r.fundsConfirmed || (r.tuitionPence > 0 && paidPence(r) >= Math.ceil(r.tuitionPence / 2))
 }
 export const money = (pence) =>
   new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100)
@@ -164,7 +178,6 @@ export function currentJobs(r) {
       unconditional: 'Record UCO letter',
       beginCas: 'Start CAS document review',
       awaitCas: 'Review CAS documents',
-      confirmFunds: 'Confirm university receipt of funds',
       financeReview: 'Review financial and TB documents',
       depositReview: 'Confirm tuition and deposit',
       payment: 'Record fee deposit',
@@ -174,11 +187,7 @@ export function currentJobs(r) {
       outcome: 'Record visa decision',
       enrol: 'Record enrolment status',
     }
-    if (op === 'cas' && r.studentIntake && !r.fundsConfirmed)
-      op =
-        paidPence(r) && (!r.tuitionPence || paidPence(r) >= Math.ceil(r.tuitionPence / 2))
-          ? 'confirmFunds'
-          : 'payment'
+    if (op === 'cas' && r.studentIntake && !studentDepositMet(r)) op = 'payment'
     if (op === 'cas' && !r.studentIntake && r.financeStatus !== 'Requirements met')
       op = 'financeReview'
     if (r.stage === 'Waiting for CAS' && !r.studentIntake && !r.tuitionPence) op = 'depositReview'
@@ -188,7 +197,7 @@ export function currentJobs(r) {
   const depositMet = r.tuitionPence > 0 && paidPence(r) >= Math.ceil(r.tuitionPence / 2)
   const cleared = r.financeStatus === 'Requirements met' && financeEvidenceMet(r)
   if (r.studentIntake) {
-    const canConfirm = paidPence(r) > 0 && (!r.tuitionPence || depositMet)
+    const readyForCas = studentDepositMet(r)
     const milestones = [
       [
         'Record university decision',
@@ -207,10 +216,10 @@ export function currentJobs(r) {
       ['Book final pre-CAS attempt', 'Conversion', ['PCI failed'], 'resit'],
       ['Issue unconditional offer', 'Admissions', ['PCI passed'], 'unconditional'],
       [
-        canConfirm ? 'Confirm university receipt of funds' : 'Record fee deposit',
+        readyForCas ? 'Issue CAS' : 'Record fee deposit',
         'Compliance',
         ['Unconditional offer', 'Payment', 'Deposit due', 'Financial and TB documents'],
-        canConfirm ? 'confirmFunds' : 'payment',
+        readyForCas ? 'cas' : 'payment',
       ],
       ['Issue CAS', 'Compliance', ['University funds confirmed'], 'cas'],
       ['Record visa application', 'Compliance', ['CAS issued'], 'visa'],
@@ -244,6 +253,7 @@ export function hasOffer(r) {
   )
 }
 export function availableDecision(r, op) {
+  if (['interviewRecorded', 'requestMock'].includes(op)) return !r.closed
   if (op === 'mockThree') return false
   if (op === 'updateJourney') return !r.applicationWorkflow && !r.closed && !r.finalPciFailure
   if (op === 'payment' || op === 'paymentStatus') return true
@@ -257,11 +267,11 @@ export function availableDecision(r, op) {
       op === 'revise'
     )
       return !r.closed
-    if (op === 'confirmFunds') return r.studentIntake
     if (op === 'financeReview' || op === 'depositReview') return !r.studentIntake
     return (stageActions[r.stage] || []).includes(op)
   }
-  if (!r.studentIntake && ['mockThree', 'confirmFunds'].includes(op)) return false
+  if (!r.studentIntake && op === 'cas')
+    return ['Financial and TB documents', 'University funds confirmed'].includes(r.stage)
   if (r.studentIntake) {
     if (op === 'mock') return ['Conditional offer', 'Offer received'].includes(r.stage)
     if (op === 'offer' || op === 'universityOffer') return r.stage === 'Accepted'
@@ -271,14 +281,11 @@ export function availableDecision(r, op) {
     if (op === 'unconditional') return r.stage === 'PCI passed'
     if (op === 'resit')
       return r.stage === 'PCI failed' && !r.finalPciFailure && (r.pciAttempts || 1) < 2
-    if (op === 'confirmFunds')
-      return [
-        'Unconditional offer',
-        'Deposit due',
-        'Payment',
-        'Financial and TB documents',
-      ].includes(r.stage)
-    if (op === 'cas') return r.stage === 'University funds confirmed'
+    if (op === 'cas')
+      return (
+        r.stage === 'University funds confirmed' ||
+        (depositStages.concat('Unconditional offer').includes(r.stage) && studentDepositMet(r))
+      )
   }
   if (['conditions', 'clearConditions', 'withdrawOffer'].includes(op))
     return !!r.conditions && !r.conditionsMet

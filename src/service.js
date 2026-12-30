@@ -219,6 +219,7 @@ export async function resetPractice(restore) {
       const existing = new Set(data[type].map((r) => r.id))
       fresh[type] = [...data[type], ...fresh[type].filter((r) => !existing.has(r.id))]
     }
+    migrateSample(fresh)
     const keep = new Set()
     const serialized = JSON.stringify(fresh, (key, value) => {
       if (key === 'path') keep.add(value)
@@ -250,6 +251,36 @@ export async function getNoticeActivity(id) {
   const { db } = sampleDb()
   return noticeActivity(db, await sampleActor(db), id)
 }
+export async function downloadApplicationFiles(record, files) {
+  const { Zip, ZipPassThrough } = await import('fflate')
+  const chunks = []
+  const zip = new Zip((error, chunk) => {
+    if (error) throw error
+    chunks.push(chunk)
+  })
+  for (const [index, file] of files.entries()) {
+    let blob
+    if (demoMode()) blob = await practiceFile(file)
+    else {
+      const { url } = await call({ op: 'download', type: 'cases', id: record.id, path: file.path })
+      const response = await fetch(url, { credentials: 'omit', cache: 'no-store' })
+      if (response.ok) blob = await response.blob()
+    }
+    if (!blob) throw Error('Unable to download ' + file.name)
+    const name = file.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+    const entry = new ZipPassThrough(index + 1 + '-' + name)
+    zip.add(entry)
+    entry.push(new Uint8Array(await blob.arrayBuffer()), true)
+  }
+  zip.end()
+  const url = URL.createObjectURL(new Blob(chunks, { type: 'application/zip' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = record.id + '-documents.zip'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
 export async function download(type, id, file) {
   let url
   if (demoMode()) {

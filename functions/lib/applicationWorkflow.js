@@ -67,7 +67,7 @@ export function workflowDestination(op, values, target, current) {
   if (op === 'pci')
     return values.result?.startsWith('Cleared') ? 'UCO Documents Pending' : values.result
   if (op === 'outcome' || op === 'enrol') return values.result
-  if (['confirmFunds', 'depositReview'].includes(op)) return current
+  if (op === 'depositReview') return current
   return destinations[op] || target || current
 }
 export function workflowTeam(stage) {

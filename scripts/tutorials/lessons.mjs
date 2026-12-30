@@ -418,11 +418,11 @@ export const lessons = [
     'cases',
     [
       [
-        'Open Record payment on a Deposit due case. Enter each receipt separately with its amount, currency, date, reference and verification status.',
+        'Open Record payment on a Deposit due case. Enter each receipt separately with its amount, currency, date and reference.',
         action('Record payment'),
       ],
       [
-        'A verified payment counts towards the deposit threshold. Attach the receipt and save the payment before confirming that half of tuition has been received.',
+        'A recorded payment counts towards the deposit threshold. Attach the receipt and save the payment before confirming that half of tuition has been received.',
         async ({ field, upload, click, dialog }) => {
           await fill(field, {
             Amount: '6000',
@@ -430,7 +430,6 @@ export const lessons = [
             'Payment date': day,
             'Payment reference': 'TRAINING-6000',
           })
-          await field('Verification').selectOption('Verified')
           await field('Payment receipt').setInputFiles(upload('Training receipt.txt'))
           await click('Record payment', dialog())
           await click('Confirm 50% deposit received')

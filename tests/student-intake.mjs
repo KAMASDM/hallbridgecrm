@@ -13,6 +13,7 @@ try {
   for (const [label, value] of [
     ['Student name', 'Avery Example'],
     ['Passport number', 'QA-45678'],
+    ['Place of Issue', 'Delhi'],
     ['Email address', 'avery@example.test'],
     ['Country of residence', 'India'],
   ])
@@ -20,9 +21,28 @@ try {
   await form.getByRole('button', { name: 'Create application', exact: true }).click()
   await p.getByRole('heading', { name: 'Avery Example', exact: true }).waitFor()
   assert.equal(await p.locator('nav').getByText('Direct enquiries').count(), 0)
+  await p.getByRole('button', { name: 'Interviews', exact: true }).click()
+  await p.getByRole('button', { name: 'Request to Book Mock Interview', exact: true }).click()
+  await form.getByLabel('Preferred interview time').fill('2027-01-10T10:00')
+  await form.getByRole('button', { name: 'Request to Book Mock Interview', exact: true }).click()
+  await p.getByRole('button', { name: 'Interview Recorded', exact: true }).click()
+  await form.getByLabel('Interview date').fill('2027-01-10')
+  await form.getByRole('button', { name: 'Interview Recorded', exact: true }).click()
+  await p.getByRole('button', { name: 'Documents', exact: true }).click()
+  for (const stage of ['UCO', 'CAS']) {
+    await p.getByRole('button', { name: 'Upload Documents for ' + stage, exact: true }).click()
+    await form.getByLabel('Document file').setInputFiles({
+      name: stage + '.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Sample'),
+    })
+    await form.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await form.waitFor({ state: 'hidden' })
+  }
+  await p.getByRole('button', { name: 'Student details', exact: true }).click()
   async function addUid(uid) {
     await p.getByRole('button', { name: 'Add UID', exact: true }).click()
-    await form.getByLabel('University UID', { exact: true }).fill(uid)
+    await form.getByLabel('University Student ID', { exact: true }).fill(uid)
     await form.getByRole('button', { name: 'Save UID', exact: true }).click()
     await p.getByRole('cell', { name: uid, exact: true }).waitFor()
   }

@@ -83,7 +83,8 @@ export function nextStep(r) {
   if (
     r.studentIntake &&
     ['Draft', 'Application Received'].includes(r.stage) &&
-    (!r.courseId || ['name', 'country', 'email', 'passportNumber'].some((k) => !r[k]))
+    (!r.courseId ||
+      ['name', 'country', 'email', 'passportNumber', 'placeOfIssue'].some((k) => !r[k]))
   )
     return {
       op: 'studentDetails',
@@ -153,7 +154,7 @@ export function nextStep(r) {
     return {
       ...step,
       op: 'payment',
-      text: 'Record verified payments until they cover 50% of tuition.',
+      text: 'Record payments until they cover 50% of tuition.',
     }
   if (r.stage === 'Financial and TB documents') {
     if (!financeEvidenceMet(r))
@@ -218,7 +219,6 @@ export function afterAction(op, record, values) {
             : 'One online pre-CAS attempt remains.'
           : 'Await the online interview outcome.'
     if (op === 'unconditional') return 'Next: record the fee deposit.'
-    if (op === 'confirmFunds') return 'Next: record the university CAS letter.'
     if (op === 'universityOffer') return 'Next: book the first Delhi mock interview.'
   }
   let stage = actions[op]?.to || record.stage
@@ -244,8 +244,6 @@ export function afterAction(op, record, values) {
     return 'Check offer conditions and final qualifications before issuing CAS.'
   if (op === 'outcome' && values.result) stage = 'Visa ' + values.result.toLowerCase()
   if (op === 'enrol' && values.result && values.result !== 'Expected') stage = values.result
-  if (op === 'payment' && values.verification !== 'Verified')
-    return 'Verify the payment receipt before the CAS step.'
   if (op === 'upload' && record.stage !== 'Draft')
     return 'Review the new document version and its status before continuing the current stage.'
   if (op === 'upload')

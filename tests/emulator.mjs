@@ -140,7 +140,7 @@ const cmd = {
 }
 const applicationRequest = {
   ...cmd,
-  data: { ...cmd.data, country: 'India', passportNumber: 'TEST315' },
+  data: { ...cmd.data, country: 'India', passportNumber: 'TEST315', placeOfIssue: 'Delhi' },
 }
 assert.ok((await invoke(north, cmd)).error)
 const created = await Promise.all([
@@ -378,6 +378,7 @@ const registeredCase = await leadCommand('cases', 'create', {
   email: 'registration@example.test',
   country: 'India',
   passportNumber: 'TEST982',
+  placeOfIssue: 'Delhi',
 })
 const sharedFile = (
   await invoke(staff, {
@@ -442,12 +443,11 @@ for (const [reference, amount] of [
     amount,
     currency: 'GBP',
     date: day,
-    verification: 'Verified',
+    tuition: 2000,
     file: sharedFile,
   })
 await advance('beginCas', {})
 await advance('awaitCas', {})
-await advance('confirmFunds', { tuition: 2000, reference: 'TEST-FIN', date: day })
 await advance('cas', { reference: 'TEST-CAS', date: day })
 
 await advance('visaChecklist', {
@@ -548,6 +548,7 @@ const otherCase = await leadCommand('cases', 'create', {
   name: 'Second student',
   country: 'India',
   passportNumber: 'TEST984',
+  placeOfIssue: 'Delhi',
   email: 'second@example.test',
 })
 for (const [type, rows] of [

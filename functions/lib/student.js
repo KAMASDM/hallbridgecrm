@@ -3,7 +3,7 @@ import { catalogueTuition, currentJobs } from './postApplication.js'
 
 export const mandatoryDocuments = ['Passport', 'CV', 'Mark sheet/Transcript']
 export const ugEvidence = 'UG verification supporting document'
-const requiredProfile = ['name', 'passportNumber', 'country', 'email']
+const requiredProfile = ['name', 'passportNumber', 'placeOfIssue', 'country', 'email']
 const labels = {
   source: 'Application source',
   enquiryNotes: 'Student notes',
@@ -28,13 +28,20 @@ export const studentFields = [
 ]
 export const uidField = {
   key: 'universityStudentId',
-  label: 'University UID',
+  label: 'University Student ID',
   type: 'text',
   required: true,
 }
+export function currentUniversityId(record) {
+  return (
+    record.universityStudentId ||
+    record.history?.findLast((e) => e.action === 'Log YSJ submission' && e.reference)?.reference ||
+    ''
+  )
+}
 export function universityIds(record) {
   const entries = (record.history || []).filter((e) => e.action === 'University UID added')
-  const legacy = entries.length ? entries[0].previousUid : record.universityStudentId
+  const legacy = entries.length ? entries[0].previousUid : currentUniversityId(record)
   return legacy ? [{ uid: legacy }, ...entries] : entries
 }
 export function uidCourseIds(record) {

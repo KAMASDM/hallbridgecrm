@@ -1,3 +1,4 @@
+import { studentExportRows } from './admissionsTable'
 import ReportVisual from './ReportVisual'
 import React, { useState, useEffect } from 'react'
 import { Download, ChartNoAxesCombined } from 'lucide-react'
@@ -41,7 +42,7 @@ export default function Reports() {
   }, [tab, filter, group])
   const agencyNames = new Map(data.agencies.map((g) => [g.id, g.name]))
   const cohort =
-    report && allowed('admissions')
+    report && allowed('admissions') && tab !== names[5]
       ? data.cases.filter((a) => {
           if (!a.submitted) return false
           const day = a.submitted.slice(0, 10)
@@ -99,6 +100,16 @@ export default function Reports() {
                     [tab, report.dateBasis, report.refreshed],
                     ...Object.entries(filter).filter(([, v]) => v),
                     ...report.sections.flatMap((s) => [[s.label], s.head, ...s.rows, []]),
+                    ...(cohort.length
+                      ? [
+                          ['Submitted applications in this cohort'],
+                          ['Application reference', 'Place of Issue'],
+                          ...studentExportRows(cohort, ['id', 'placeOfIssue']).map((a) => [
+                            a.id,
+                            a.placeOfIssue,
+                          ]),
+                        ]
+                      : []),
                   ])
                   notify('Report exported')
                 } catch (e) {

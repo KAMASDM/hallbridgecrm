@@ -1,3 +1,4 @@
+import { journeyStages } from '../functions/lib/applicationWorkflow.js'
 import { reached } from '../functions/lib/reporting.js'
 import NoticeDetails from './NoticeDetails'
 import { isPartnerNotice } from '../functions/lib/noticeActivity.js'
@@ -95,6 +96,69 @@ export function CaseTable({
     <Empty text="No records in this view." />
   )
 }
+export function StageDashboard() {
+  const { data } = useCRM()
+  const [route, setRoute] = useState('All')
+  const [selectedStage, setStage] = useState('')
+  const applications = data.cases.filter((r) => !r.disposed)
+  const stages = [...new Set([...journeyStages, ...applications.map((r) => r.stage)])]
+  const rows = applications.filter(
+    (r) => route === 'All' || (r.org === 'hallbridge' ? 'Direct' : 'Agent') === route,
+  )
+  const counts = new Map()
+  for (const row of rows) counts.set(row.stage, (counts.get(row.stage) || 0) + 1)
+  return (
+    <>
+      <div className="pagehead">
+        <h1>Hallbridge stage dashboard</h1>
+      </div>
+      <section className="card pad">
+        <div className="cardhead">
+          <h2>Applications by current stage</h2>
+          <label>
+            Application source{' '}
+            <select value={route} onChange={(e) => setRoute(e.target.value)}>
+              <option value="All">Agent and Direct</option>
+              <option>Agent</option>
+              <option>Direct</option>
+            </select>
+          </label>
+        </div>
+        <p>{rows.length} applications</p>
+        <div className="tablewrap">
+          <table className="recordtable">
+            <thead>
+              <tr>
+                <th>Stage</th>
+                <th>Applications</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stages.map((stage) => (
+                <tr key={stage}>
+                  <td>
+                    <button className="rowbtn" onClick={() => setStage(stage)}>
+                      {stage}
+                    </button>
+                  </td>
+                  <td>{counts.get(stage) || 0}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section className="card">
+        <div className="cardhead">
+          <h2>{selectedStage || 'All applications'}</h2>
+          {selectedStage && <button onClick={() => setStage('')}>Show all stages</button>}
+        </div>
+        <CaseTable rows={rows.filter((r) => !selectedStage || r.stage === selectedStage)} />
+      </section>
+    </>
+  )
+}
+
 export function Dashboard() {
   const { actor, data, nav, open, create, allowed, form, command } = useCRM(),
     [noticeDetails, setNoticeDetails] = useState(null),

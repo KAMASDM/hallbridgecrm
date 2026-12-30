@@ -168,7 +168,7 @@ export function Pipeline() {
 }
 
 export function StaffNotices() {
-  const { data, actor, command, notify } = useCRM(),
+  const { data, actor, command, notify, open } = useCRM(),
     admin = chatAdmin(actor)
   const [criteria, setCriteria] = useState({}),
     [audience, setAudience] = useState('All staff'),
@@ -286,6 +286,11 @@ export function StaffNotices() {
                 {n.sender} · {date(n.delivered)}
               </small>
               <p className="pre">{n.text}</p>
+              {n.caseId && data.cases.some((r) => r.id === n.caseId) && (
+                <button type="button" onClick={() => open('cases', n.caseId)}>
+                  Open application
+                </button>
+              )}
             </details>
           ))}
       </section>

@@ -1,4 +1,5 @@
-import { paidBand, paidPence } from '../functions/lib/postApplication.js'
+import { currentUniversityId, passportKey } from '../functions/lib/student.js'
+import { paymentSummary, paidPence } from '../functions/lib/postApplication.js'
 import { strToU8, zipSync } from 'fflate'
 
 export const applicationColumns = {
@@ -15,10 +16,11 @@ export const applicationColumns = {
 }
 export const applicationExportColumns = {
   ...applicationColumns,
+  placeOfIssue: 'Place of Issue',
   conditions: 'Conditions',
   conditionComments: 'Conditions and comments',
   pciResult: 'Formal PCI result',
-  paidAmount: 'Verified paid amount (GBP)',
+  paidAmount: 'Paid amount (GBP)',
   paymentStatus: 'Payment status',
 }
 export function conditionComments(app) {
@@ -86,7 +88,10 @@ export function admissionsRows(type, rows, data) {
       name: app?.name || '',
       taskName: type === 'tasks' ? row.name : '',
       studentId: app?.studentId,
-      universityStudentId: app?.universityStudentId,
+      placeOfIssue: app?.placeOfIssue || lead?.placeOfIssue,
+      universityStudentId: app && currentUniversityId(app),
+      passportKey: app?.passportKey || passportKey(app?.passportNumber),
+      leadId: app?.leadId || row.leadId,
       conditions:
         app?.conditions ||
         (app?.docs?.['Offer condition documents']?.status === 'Requested'
@@ -94,7 +99,7 @@ export function admissionsRows(type, rows, data) {
           : ''),
       conditionComments: conditionComments(app),
       paidAmount: app ? (paidPence(app) / 100).toFixed(2) : '',
-      paymentStatus: app?.paymentStatus || (app && paidBand(app)) || '',
+      paymentStatus: app ? paymentSummary(app) : '',
 
       agentKey: agent || app?.org,
       channel: app
@@ -115,6 +120,48 @@ export function admissionsRows(type, rows, data) {
   })
 }
 
+// A row can link an older passport-only record to a newer CRM student ID.
+export function studentExportRows(rows, columns) {
+  const parents = rows.map((_, i) => i)
+  const known = new Map()
+  function root(i) {
+    while (parents[i] !== i) {
+      parents[i] = parents[parents[i]]
+      i = parents[i]
+    }
+    return i
+  }
+  rows.forEach((row, i) => {
+    for (const [type, value] of [
+      ['student', row.studentId],
+      ['passport', row.passportKey || passportKey(row.passportNumber)],
+      ['lead', row.leadId],
+      ['application', row.caseId || row.id],
+    ]) {
+      if (!value) continue
+      const key = type + ':' + value
+      if (known.has(key)) parents[root(i)] = root(known.get(key))
+      else known.set(key, i)
+    }
+  })
+  const groups = new Map()
+  rows.forEach((row, i) => {
+    const key = root(i)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(row)
+  })
+  return [...groups.values()].map((group) =>
+    Object.fromEntries(
+      columns.map((column) => {
+        const values = [
+          ...new Set(group.map((row) => row[column]).filter((v) => v != null && v !== '')),
+        ]
+        return [column, values.join('\n')]
+      }),
+    ),
+  )
+}
+
 export function workbook(columns, rows) {
   const escape = (value) =>
     String(value ?? '')
@@ -124,7 +171,10 @@ export function workbook(columns, rows) {
       .replaceAll('>', '&gt;')
   const records = [
     Object.values(columns),
-    ...rows.map((row) => Object.keys(columns).map((k) => (k === 'owner' ? row.ownerName : row[k]))),
+    ...studentExportRows(
+      rows,
+      Object.keys(columns).map((k) => (k === 'owner' ? 'ownerName' : k)),
+    ).map((row) => Object.values(row)),
   ]
   const sheet = records
     .map(

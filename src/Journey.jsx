@@ -6,6 +6,7 @@ import {
   stageActions,
 } from '../functions/lib/applicationWorkflow.js'
 import { availableDecision } from '../functions/lib/postApplication.js'
+import { currentUniversityId } from '../functions/lib/student.js'
 import { afterAction } from './nextStep'
 import React, { useState } from 'react'
 import { actions, field } from '../functions/lib/catalog'
@@ -67,6 +68,7 @@ export function JourneyBoard({ rows }) {
       kicker: r.name,
       fields: transitionFields(fields, actor.org === 'hallbridge', allowed('assign')),
       initial: {
+        universityStudentId: currentUniversityId(r),
         mockResult,
         timezone: 'Asia/Kolkata',
         currency: 'GBP',

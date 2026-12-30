@@ -82,7 +82,12 @@ const phases = [
   ],
 ]
 export function ApplicationPath({ record, lead = false }) {
-  const index = lead ? 0 : phases.findIndex(([, , stages]) => stages.includes(record.stage))
+  const enrolled = ['Enrolment Done', 'Enrolled'].includes(record.stage)
+  const index = enrolled
+    ? phases.length
+    : lead
+      ? 0
+      : phases.findIndex(([, , stages]) => stages.includes(record.stage))
   return (
     <div className="student-path" role="group" aria-label="Student journey progress">
       <ol>
@@ -123,12 +128,15 @@ export function StageMap({ record: r, stages }) {
     )
   const row = (stage) => {
     const seen = visit(stage),
-      current = stage === r.stage
+      complete = stage === r.stage && ['Enrolment Done', 'Enrolled'].includes(stage),
+      current = stage === r.stage && !complete
     return (
-      <li key={stage} className={current ? 'current' : seen ? 'visited' : ''}>
-        <i>{!current && seen && <Check size={12} />}</i>
+      <li key={stage} className={current ? 'current' : seen || complete ? 'visited' : ''}>
+        <i>{!current && (seen || complete) && <Check size={12} />}</i>
         <b>{stage}</b>
-        <small>{current ? 'Current stage' : seen ? date(seen.at) : ''}</small>
+        <small>
+          {complete ? 'Complete' : current ? 'Current stage' : seen ? date(seen.at) : ''}
+        </small>
       </li>
     )
   }
@@ -160,7 +168,9 @@ export function StageMap({ record: r, stages }) {
   )
 }
 export function InterviewHandoff({ record: r }) {
-  const bookings = (r.history || []).filter((e) => e.appointment)
+  const bookings = (r.history || []).filter(
+    (e) => e.appointment && e.action !== 'Request to Book Mock Interview',
+  )
   const last = bookings.at(-1)
   return (
     <section className="interview-how">

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { unzipSync, strFromU8 } from 'fflate'
 import { chromium } from '@playwright/test'
 const url = process.env.TEST_URL || 'http://localhost:5173'
 const browser = await chromium.launch({
@@ -22,6 +24,7 @@ try {
       ['Country of residence', 'India'],
       ['Email address', passport + '@example.test'],
       ['Passport number', passport],
+      ['Place of Issue', 'Delhi'],
     ])
       await form.getByLabel(label, { exact: true }).fill(value)
     await form.getByLabel('Course and intake', { exact: true }).selectOption('cr0')
@@ -31,6 +34,7 @@ try {
   await newStudent('Desktop Student', 'TEST001')
   await page.getByRole('button', { name: 'Edit student details', exact: true }).click()
   await page.locator('dialog').last().getByLabel('City', { exact: true }).fill('Ahmedabad')
+  await form.getByLabel('Contact permission', { exact: true }).selectOption('Email only')
   await page.locator('dialog').last().getByRole('button', { name: 'Save changes' }).click()
   await page.getByRole('button', { name: 'Actions', exact: true }).click()
   await page.getByRole('button', { name: 'Upload document', exact: true }).click()
@@ -56,7 +60,44 @@ try {
   await form.getByRole('button', { name: 'Save file' }).click()
   await page.getByRole('button', { name: 'Version 2 · replacement.txt' }).waitFor()
   await page.getByRole('button', { name: 'Version 1 · proof.txt' }).waitFor()
+  const zipReady = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download all documents' }).click()
+  const archive = await zipReady
+  assert.match(archive.suggestedFilename(), /-documents\.zip$/)
+  const entries = unzipSync(await readFile(await archive.path()))
+  assert.deepEqual(
+    Object.values(entries)
+      .map((str) => strFromU8(str))
+      .sort(),
+    ['private evidence', 'replacement evidence'],
+  )
+  const fileReady = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Version 1 · proof.txt' }).click()
+  assert.equal((await fileReady).suggestedFilename(), 'proof.txt')
+  await page.getByRole('button', { name: 'Stages', exact: true }).click()
+  await page.getByRole('button', { name: 'Record payment', exact: true }).click()
+  assert.equal(await form.getByLabel('Verification', { exact: true }).count(), 0)
+  await form.getByLabel('Amount (GBP)', { exact: true }).fill('900')
+  await form.getByLabel('Payment reference').fill('desk-receipt')
+  await form.getByLabel('Payment date').fill('2026-12-22')
+  await form.getByRole('button', { name: 'Record payment' }).click()
+  await page.getByText('£900.00 · Paid Less Than 50%', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Update payment status', exact: true }).click()
+  await form.getByLabel('Amount (GBP)', { exact: true }).fill('6100')
+  await form.getByRole('button', { name: 'Update payment status' }).click()
+  await page.getByText('£6,100.00 · Paid 50% or Above', { exact: true }).waitFor()
   await page.getByRole('button', { name: '← Applications' }).click()
+  await page.locator('nav').getByRole('button', { name: 'Hallbridge stage dashboard' }).click()
+  const source = page.getByLabel('Application source')
+  const tally = async () =>
+    Number((await page.getByText(/^\d+ applications$/).innerText()).split(' ')[0])
+  const combined = await tally()
+  await source.selectOption('Agent')
+  const agents = await tally()
+  await source.selectOption('Direct')
+  assert.equal(agents + (await tally()), combined)
+  await page.getByRole('button', { name: 'Application Received', exact: true }).click()
+  await page.getByRole('button', { name: 'Desktop Student', exact: true }).waitFor()
   for (const link of [
     'Applications',
     'Work queue',

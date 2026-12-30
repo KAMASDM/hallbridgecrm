@@ -1,4 +1,5 @@
 import {
+  currentUniversityId,
   studentFields,
   ugEvidence,
   uidField,
@@ -22,7 +23,9 @@ import {
   availableDecision,
   money,
   paidPence,
+  isPaymentReceipt,
   paidBand,
+  paymentSummary,
   financeEvidence,
   teamFor,
 } from '../functions/lib/postApplication.js'
@@ -35,6 +38,7 @@ import CourseImport from './CourseImport'
 import { ysjComputerScience } from './universityCourses'
 import { JourneyBoard, AdmissionEstimate, StageThreads, transitionFields } from './Journey'
 import {
+  applicationDocuments,
   guidance,
   admissionsDocuments,
   visaDocuments,
@@ -45,7 +49,7 @@ import PayrollRun from './PayrollRun'
 import { saveLetter } from './letters'
 import { reviewFields, finalReviewFields, hrCan } from '../functions/lib/people.js'
 import { sendPasswordResetEmail } from 'firebase/auth'
-import { auth, demoMode, upload, run, previewEmail } from './service'
+import { auth, demoMode, downloadApplicationFiles, upload, run, previewEmail } from './service'
 import {
   salaryFields,
   settlementFields,
@@ -847,6 +851,7 @@ function StudentDetails({ r, edit }) {
     'nationality',
     'birthDate',
     'passportNumber',
+    'placeOfIssue',
     'married',
     'currentEducation',
     'destination',
@@ -888,7 +893,8 @@ function StudentDetails({ r, edit }) {
 }
 export function Record({ type, id, close, initialTab = 'Overview' }) {
   const { data, actor, allowed, form, command, compose, notify, open, refresh, create } = useCRM(),
-    [tab, T] = useState(initialTab)
+    [tab, T] = useState(initialTab),
+    [packing, setPacking] = useState(false)
   const r = data[type]?.find((x) => x.id === id)
   const openedNotice = useRef('')
   const noticeId = type === 'messages' && isPartnerNotice(r) ? id : ''
@@ -1030,6 +1036,25 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
       'override',
     )
   }
+  const files = new Map()
+  if (type === 'cases' && tab === 'Documents') {
+    for (const entry of [
+      ...Object.values(r.docs || {}).flatMap((doc) => doc.versions || []),
+      ...(r.history || []),
+    ]) {
+      if (entry.file?.path) files.set(entry.file.path, entry.file)
+    }
+  }
+  async function downloadAll() {
+    setPacking(true)
+    try {
+      await downloadApplicationFiles(r, [...files.values()])
+    } catch (error) {
+      notify(error)
+    } finally {
+      setPacking(false)
+    }
+  }
   function dl(file) {
     download(type, id, file).catch((e) => notify(e))
   }
@@ -1107,12 +1132,15 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
         availableDecision(r, op) &&
         (!a.from || a.from.includes(r.stage))
       ) {
-        const ctrl = data.controls.find((x) => x.operation === op),
+        const ctrl = data.controls.find(
+            (x) => x.operation === (op === 'paymentStatus' ? 'payment' : op),
+          ),
           fields =
             ctrl?.evidence === 'Required' && !a.fields.some((f) => f.key === 'file')
               ? [...a.fields, f('file', 'Supporting evidence', 'file')]
               : a.fields,
           label = ctrl?.secondReview === 'Required' ? 'Request approval · ' + a.label : a.label
+        const receipt = op === 'paymentStatus' && r.history?.findLast(isPaymentReceipt)
         const perform = () =>
           act(
             op,
@@ -1123,6 +1151,15 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
             ),
             label,
             {
+              ...(op === 'ysj' ? { universityStudentId: currentUniversityId(r) } : {}),
+              ...(receipt
+                ? {
+                    reference: receipt.reference,
+                    amount: receipt.amount,
+                    date: receipt.date,
+                    paymentStatus: paidBand(r) || r.paymentStatus,
+                  }
+                : {}),
               timezone: 'Asia/Kolkata',
               currency: 'GBP',
               tuition: r.tuitionPence ? r.tuitionPence / 100 : '',
@@ -1333,6 +1370,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
           initial: {
             timezone: 'Asia/Kolkata',
             currency: 'GBP',
+            universityStudentId: currentUniversityId(app),
             tuition: app.tuitionPence ? app.tuitionPence / 100 : '',
           },
           save: (values) => command('tasks', 'perform', { caseVersion: app.updated, values }, r),
@@ -1721,15 +1759,15 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                     <dl className="details">
                       <div>
                         <dt>University Student ID</dt>
-                        <dd>{r.universityStudentId || 'Awaiting ID'}</dd>
+                        <dd>{currentUniversityId(r) || 'Awaiting ID'}</dd>
                       </div>
                       <div>
-                        <dt>Verified paid amount</dt>
+                        <dt>Paid amount</dt>
                         <dd>{money(paidPence(r))}</dd>
                       </div>
                       <div>
                         <dt>Payment status</dt>
-                        <dd>{r.paymentStatus || paidBand(r) || 'Unrecorded'}</dd>
+                        <dd>{paymentSummary(r) || 'Unrecorded'}</dd>
                       </div>
                       {r.pciResult && (
                         <div>
@@ -1778,7 +1816,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                               Tuition <b>{money(r.tuitionPence)}</b> ·{' '}
                             </>
                           )}
-                          Verified payments <b>{money(paidPence(r))}</b>
+                          Payments <b>{money(paidPence(r))}</b>
                           {r.tuitionPence > 0 && (
                             <>
                               {' '}
@@ -1988,16 +2026,31 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
               <section className="interview-desk">
                 <h2>Interview schedule</h2>
                 <InterviewHandoff record={r} />
-                {['mock', 'mockTwo', 'formalBooking', 'resit', 'pci', 'retest']
+                {[
+                  'requestMock',
+                  'interviewRecorded',
+                  'mock',
+                  'mockTwo',
+                  'formalBooking',
+                  'resit',
+                  'pci',
+                  'retest',
+                ]
                   .filter((op) => operations.has(op))
                   .map((op) => btn(actions[op].label, operations.get(op)))}
                 <h3>Interview history</h3>
                 {r.history?.some(
-                  (e) => e.appointment || e.feedback || e.action === actions.pci.label,
+                  (e) =>
+                    e.appointment ||
+                    e.feedback ||
+                    [actions.pci.label, actions.interviewRecorded.label].includes(e.action),
                 ) ? (
                   <Timeline
                     items={r.history.filter(
-                      (e) => e.appointment || e.feedback || e.action === actions.pci.label,
+                      (e) =>
+                        e.appointment ||
+                        e.feedback ||
+                        [actions.pci.label, actions.interviewRecorded.label].includes(e.action),
                     )}
                   />
                 ) : (
@@ -2007,7 +2060,30 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
             )}
             {isStudent && (
               <div className="document-library" hidden={tab !== 'Documents'}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={downloadAll}
+                  disabled={packing || !files.size}
+                >
+                  <Download size={16} /> {packing ? 'Preparing ZIP…' : 'Download all documents'}
+                </button>
                 <DocumentIntake record={r} submit={operations.get('submit')} />
+                {allowed('upload') &&
+                  !r.closed &&
+                  !r.disposed &&
+                  ['UCO', 'CAS'].map((stage) =>
+                    btn('Upload Documents for ' + stage, () =>
+                      act(
+                        'upload',
+                        actions.upload.fields.map((f) =>
+                          f.key === 'document' ? { ...f, options: [stage + ' documents'] } : f,
+                        ),
+                        'Upload Documents for ' + stage,
+                        { document: stage + ' documents' },
+                      ),
+                    ),
+                  )}
                 <h3>Document checklist</h3>
                 <details className="desk-guidance">
                   <summary>University and visa guidance</summary>
@@ -2087,7 +2163,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                           <div>
                             <b>{k}</b>
                             <small>
-                              {['Statement of purpose', 'Offer condition documents'].includes(k)
+                              {applicationDocuments.includes(k)
                                 ? 'Specific to this university application.'
                                 : 'Shared across this student’s applications in this workspace.'}
                             </small>
@@ -2150,6 +2226,7 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
                       'Issue unconditional offer',
                       'Upload CAS letter',
                       'Record payment',
+                      'Update payment status',
                       'Record CAS',
                       'Record visa outcome',
                     ].includes(e.action),
@@ -2175,6 +2252,32 @@ export function Record({ type, id, close, initialTab = 'Overview' }) {
             {tab === 'Stages' && (
               <section>
                 <h3>Application stages</h3>
+                <section className="panel">
+                  <h4>Payments</h4>
+                  <p>
+                    {money(paidPence(r))} · {paymentSummary(r) || 'Unrecorded'}
+                  </p>
+                  {(r.history || [])
+                    .filter(isPaymentReceipt)
+                    .reverse()
+                    .map((receipt, i) => (
+                      <div className="docrow" key={i}>
+                        <div>
+                          <b>{receipt.reference}</b>
+                          <small>
+                            {date(receipt.date)} · {receipt.action}
+                            {['Pending', 'Rejected'].includes(receipt.verification)
+                              ? ' · ' + receipt.verification
+                              : ''}
+                          </small>
+                        </div>
+                        <span>{money(Math.round(Number(receipt.amount) * 100))}</span>
+                      </div>
+                    ))}
+                  {['payment', 'paymentStatus']
+                    .filter((op) => operations.has(op))
+                    .map((op) => btn(actions[op].label, operations.get(op)))}
+                </section>
                 <StageMap
                   record={r}
                   stages={[

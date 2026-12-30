@@ -63,7 +63,17 @@ export const visaCircumstances = {
   'Current UK immigration status evidence is required': ['Current UK immigration status evidence'],
 }
 export const visaDocuments = [...new Set(Object.values(visaCircumstances).flat())]
-export const postApplicationDocuments = ['Offer condition documents', 'Pre-CAS financial evidence']
+export const stageDocuments = ['UCO documents', 'CAS documents']
+export const applicationDocuments = [
+  'Statement of purpose',
+  'Offer condition documents',
+  ...stageDocuments,
+]
+export const postApplicationDocuments = [
+  'Offer condition documents',
+  'Pre-CAS financial evidence',
+  ...stageDocuments,
+]
 export const documentTypes = [...admissionsDocuments, ...visaDocuments, ...postApplicationDocuments]
 export function casRequired(level, circumstances = []) {
   return level === 'PG' && circumstances.includes(awaitingAward)
@@ -87,6 +97,14 @@ export const visaRequired = (choices) => [
   ...new Set(choices.flatMap((k) => visaCircumstances[k] || [])),
 ]
 export function documentFields(fields, record, op) {
+  if (['payment', 'paymentStatus'].includes(op)) {
+    if (record.tuitionPence) fields = fields.filter((f) => f.key !== 'paymentStatus')
+    else
+      fields = [
+        ...fields,
+        { key: 'tuition', label: 'Tuition fee (GBP)', type: 'number', required: false },
+      ]
+  }
   if (record.studentIntake && op) {
     if (op !== 'upload')
       fields = fields.map((f) => (f.type === 'file' ? { ...f, required: false } : f))
