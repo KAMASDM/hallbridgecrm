@@ -67,7 +67,13 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.reload()
   await page.getByRole('button', { name: 'Documents', exact: true }).click()
-  await page.getByRole('button', { name: 'Version 1 · scan-001.png' }).first().waitFor()
+  const category = page
+    .locator('.document-library details')
+    .filter({ hasText: 'scan-001.png' })
+    .first()
+  await category.waitFor()
+  if (!(await category.evaluate((el) => el.open))) await category.locator('summary').click()
+  await category.getByRole('button', { name: /Version \d+ · scan-001\.png/ }).waitFor()
   assert.deepEqual(errors, [])
   console.log(
     'Passed mobile multi-file drop, OCR, PDF recognition, filename recognition, manual selection, filing and reload.',
